@@ -64,6 +64,15 @@ NEXT_PUBLIC_SOLANA_NETWORK="devnet"
 
 > **Security Rule**: Database credentials and Auth secrets must **never** use the `NEXT_PUBLIC_` prefix.
 
+**Create the tables** once per database (migrations live in `prisma/migrations/`):
+
+```bash
+npm run db:deploy   # prisma migrate deploy
+npm run db:status   # which migrations are applied
+```
+
+Without this the app starts but `/api/ready` returns 503 "Database tables are missing".
+
 ---
 
 ## 4. Scripts & Commands
@@ -77,6 +86,9 @@ NEXT_PUBLIC_SOLANA_NETWORK="devnet"
 | `npm run typecheck` | `tsc --noEmit` | Strict TypeScript compilation check |
 | `npm run lint` | `eslint .` | Lint rules verification |
 | `npm run test` | `vitest run` | Run Vitest unit & integration test suite |
+| `npm run db:deploy` | `prisma migrate deploy` | Apply committed migrations to `DATABASE_URL` |
+| `npm run db:status` | `prisma migrate status` | Show applied / pending migrations |
+| `npm run e2e` | `playwright test` | Production build + mock RPC + test DB + browser scenarios (see `docs/TESTING.md`) |
 | `node scripts/smoke.mjs` | `node scripts/smoke.mjs [url]` | Run health, readiness, and negative checks |
 
 ---

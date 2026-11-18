@@ -95,6 +95,15 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 | `AUTH_URL` | no | production only | `https://your-domain.com` | your deployed URL |
 | `SOLANA_RPC_URL` | maybe (if your RPC URL has a key) | no | default is `https://api.devnet.solana.com` | a Helius/QuickNode URL if you want faster reads |
 | `NEXT_PUBLIC_SOLANA_RPC_URL` | **public** | no | only a public, key-less URL | never put a key here — anything starting with `NEXT_PUBLIC_` is visible to everyone |
+| `DATABASE_URL_TEST` | yes | E2E only | a **separate, empty** Postgres the tests may wipe | Section 8B; never the same as `DATABASE_URL` |
+
+**Database step (once per database).** The app needs its tables. After setting `DATABASE_URL`, run:
+
+```bash
+cd web-explorer && npm run db:deploy
+```
+
+Do it once for your real database and once for any other database you point the app at (the E2E suite does this for the test database itself). `npm run db:status` shows which migrations are applied. Without it the app starts but `/api/ready` answers 503 "Database tables are missing".
 
 Starter file:
 
