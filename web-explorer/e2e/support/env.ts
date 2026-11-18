@@ -68,7 +68,8 @@ export function appEnv(): Record<string, string> {
     AUTH_GITHUB_ID: "e2e-github-client-id",
     AUTH_GITHUB_SECRET: "e2e-github-client-secret",
     SOLANA_RPC_URL: RPC_URL,
-    NEXT_PUBLIC_SOLANA_RPC_URL: RPC_URL,
+    // Scenarios switch the mock RPC mode between page loads; the server cache must not hide that.
+    REGISTRY_CACHE_TTL_MS: "0",
     NEXT_PUBLIC_SOLANA_NETWORK: "localnet",
     NEXT_TELEMETRY_DISABLED: "1",
     E2E_RPC_PORT: String(RPC_PORT),

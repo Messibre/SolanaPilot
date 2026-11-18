@@ -94,7 +94,7 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 | `AUTH_GITHUB_SECRET` | yes | yes | GitHub OAuth Client secret | Section 3 |
 | `AUTH_URL` | no | production only | `https://your-domain.com` | your deployed URL |
 | `SOLANA_RPC_URL` | maybe (if your RPC URL has a key) | no | default is `https://api.devnet.solana.com` | a Helius/QuickNode URL if you want faster reads |
-| `NEXT_PUBLIC_SOLANA_RPC_URL` | **public** | no | only a public, key-less URL | never put a key here — anything starting with `NEXT_PUBLIC_` is visible to everyone |
+| `REGISTRY_CACHE_TTL_MS` | no | no | registry cache in ms (default `30000`) | lower it if you want fresher data; the browser never calls the RPC, only the server does |
 | `DATABASE_URL_TEST` | yes | E2E only | a **separate, empty** Postgres the tests may wipe | Section 8B; never the same as `DATABASE_URL` |
 
 **Database step (once per database).** The app needs its tables. After setting `DATABASE_URL`, run:

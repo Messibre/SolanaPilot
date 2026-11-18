@@ -3,6 +3,7 @@ import {
   parseProgramsQuery,
   filterPrograms,
   TtlCache,
+  queryPrograms,
   type ProgramRecord,
 } from "./index";
 
@@ -10,30 +11,42 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
   const samplePrograms: ProgramRecord[] = [
     {
       programId: "11111111111111111111111111111111",
-      authority: "Auth1111111111111111111111111111111111111111",
-      name: "Token Vault",
+      creator: "Auth1111111111111111111111111111111111111111",
+      programName: "Token Vault",
       description: "Escrow and vault program",
       version: "1.0.0",
-      createdAt: 1000,
-      updatedAt: 1000,
+      instructionCount: 1,
+      deploymentCount: 3,
+      registeredAt: new Date(1000).toISOString(),
+      lastDeployed: new Date(1000).toISOString(),
+      registryPda: "11111111111111111111111111111111",
+      category: "",
     },
     {
       programId: "22222222222222222222222222222222",
-      authority: "Auth2222222222222222222222222222222222222222",
-      name: "AMM DEX",
+      creator: "Auth2222222222222222222222222222222222222222",
+      programName: "AMM DEX",
       description: "Automated market maker",
       version: "0.2.0",
-      createdAt: 2000,
-      updatedAt: 2000,
+      instructionCount: 2,
+      deploymentCount: 2,
+      registeredAt: new Date(2000).toISOString(),
+      lastDeployed: new Date(2000).toISOString(),
+      registryPda: "22222222222222222222222222222222",
+      category: "",
     },
     {
       programId: "33333333333333333333333333333333",
-      authority: "Auth1111111111111111111111111111111111111111",
-      name: "NFT Marketplace",
+      creator: "Auth1111111111111111111111111111111111111111",
+      programName: "NFT Marketplace",
       description: "Digital asset marketplace",
       version: "1.1.0",
-      createdAt: 3000,
-      updatedAt: 3000,
+      instructionCount: 3,
+      deploymentCount: 1,
+      registeredAt: new Date(3000).toISOString(),
+      lastDeployed: new Date(3000).toISOString(),
+      registryPda: "33333333333333333333333333333333",
+      category: "",
     },
   ];
 
@@ -132,8 +145,8 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       });
 
       expect(filtered).toHaveLength(2);
-      expect(filtered.every((p) => p.authority === auth1)).toBe(true);
-      expect(filtered.map((p) => p.name)).toEqual(["Token Vault", "NFT Marketplace"]);
+      expect(filtered.every((p) => p.creator === auth1)).toBe(true);
+      expect(filtered.map((p) => p.programName)).toEqual(["Token Vault", "NFT Marketplace"]);
     });
 
     it("returns empty list if authority has no registered programs", () => {
@@ -143,6 +156,28 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       });
 
       expect(filtered).toHaveLength(0);
+    });
+  });
+
+  describe("5. Server-side query (T-083)", () => {
+    it("defaults sort to recent and ignores unknown sort values", () => {
+      const parsed = parseProgramsQuery({ sort: "drop table" });
+      expect(parsed.ok && parsed.data.sort).toBe("recent");
+    });
+
+    it("filters, sorts and paginates, with stats over the whole registry", () => {
+      const page = queryPrograms(samplePrograms, { pageSize: 2, offset: 0, sort: "name" }, 1);
+      expect(page.programs.map((p) => p.programName)).toEqual(["AMM DEX", "NFT Marketplace"]);
+      expect(page.total).toBe(3);
+      expect(page.skipped).toBe(1);
+      expect(page.stats).toEqual({ totalPrograms: 3, totalDeployments: 6, totalInstructions: 6 });
+      const next = queryPrograms(samplePrograms, { pageSize: 2, offset: 2, sort: "name" });
+      expect(next.programs.map((p) => p.programName)).toEqual(["Token Vault"]);
+    });
+
+    it("search matches name, description, program id and creator", () => {
+      const page = queryPrograms(samplePrograms, { pageSize: 20, offset: 0, sort: "recent", search: "market" });
+      expect(page.programs.map((p) => p.programName)).toEqual(["NFT Marketplace", "AMM DEX"]);
     });
   });
 });

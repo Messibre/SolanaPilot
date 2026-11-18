@@ -22,7 +22,7 @@ test.describe("registry data states (T-082)", () => {
 
   test("RPC down: demo banner says RPC unreachable", async ({ page, mockRpc, logGuard }) => {
     // The RPC connection is reset on purpose; the resulting network errors are expected here.
-    logGuard.allow(/Failed to load resource|ERR_CONNECTION|ERR_EMPTY_RESPONSE|fetch failed|other side closed|ECONNRESET|socket hang up/i);
+    logGuard.allow(/503 .*\/api\/programs|Failed to load resource|ERR_CONNECTION|ERR_EMPTY_RESPONSE|fetch failed|other side closed|ECONNRESET|socket hang up/i);
     await mockRpc.setMode("down");
     await page.goto("/");
     const banner = page.getByRole("status", { name: /demo mode banner/i });

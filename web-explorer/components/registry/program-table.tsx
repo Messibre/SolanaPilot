@@ -74,10 +74,14 @@ export function ProgramTable({ programs }: ProgramTableProps) {
                       <span className="text-[11px] text-text-muted font-mono">
                         v{program.version}
                       </span>
-                      <span className="text-text-muted text-[10px]">•</span>
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-border text-text-muted">
-                        {program.category}
-                      </Badge>
+                      {program.category && (
+                        <>
+                          <span className="text-text-muted text-[10px]">•</span>
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-border text-text-muted">
+                            {program.category}
+                          </Badge>
+                        </>
+                      )}
                     </div>
                   </td>
 

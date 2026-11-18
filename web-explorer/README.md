@@ -58,7 +58,6 @@ SOLANA_RPC_URL="https://api.devnet.solana.com"
 NODE_ENV="development"
 
 # Public variables (accessible in browser client bundle)
-NEXT_PUBLIC_SOLANA_RPC_URL="https://api.devnet.solana.com"
 NEXT_PUBLIC_SOLANA_NETWORK="devnet"
 ```
 

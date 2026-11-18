@@ -1,8 +1,12 @@
+import "server-only";
 import { BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
 import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import idlJson from "./idl.json";
 import type { Program as RegistryProgram } from "./mock-data";
+import { TtlCache, type RegistryErrorCode } from "./registry";
+
+export type { RegistryErrorCode };
 
 /**
  * Registry reads (F-03, F-20, F-23).
@@ -13,8 +17,6 @@ import type { Program as RegistryProgram } from "./mock-data";
  * - Failures are typed so the UI can tell "RPC unreachable" (demo data allowed) from
  *   "IDL mismatch" / "decode failed" (demo data NOT allowed: real data exists but is unreadable).
  */
-
-export type RegistryErrorCode = "rpc_unreachable" | "idl_mismatch" | "decode_failed";
 
 export class RegistryError extends Error {
   readonly code: RegistryErrorCode;
@@ -49,7 +51,7 @@ export interface ProgramAccountsSource {
 }
 
 const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
-const CACHE_TTL_MS = 30_000;
+const CACHE_KEY = "registry";
 
 interface RegistryIdlInfo {
   idl: Idl;
@@ -163,24 +165,31 @@ export function decodeRegistryAccounts(
   return { entries, skipped };
 }
 
+/** Server-side RPC endpoint. NEXT_PUBLIC_SOLANA_RPC_URL is no longer used: the browser never calls the RPC. */
 function getRpcUrl(): string {
-  return process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || DEFAULT_RPC_URL;
+  return process.env.SOLANA_RPC_URL || DEFAULT_RPC_URL;
 }
 
-const cache: { data: RegistryFetchResult | null; expiresAt: number } = { data: null, expiresAt: 0 };
+function cacheTtlMs(): number {
+  const raw = Number(process.env.REGISTRY_CACHE_TTL_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 30_000;
+}
 
-/** Clears the in-process cache (tests and explicit refresh). */
+/** The single registry cache (default 30 s, per server instance; REGISTRY_CACHE_TTL_MS overrides). */
+const registryCache = new TtlCache<string, RegistryFetchResult>({ ttlMs: cacheTtlMs() });
+
+/** Clears the registry cache (tests and explicit refresh). */
 export function clearRegistryCache(): void {
-  cache.data = null;
-  cache.expiresAt = 0;
+  registryCache.clear();
 }
 
 export async function fetchRegistryEntries(
   options: { source?: ProgramAccountsSource; bypassCache?: boolean } = {},
 ): Promise<RegistryFetchResult> {
-  const now = Date.now();
-  if (!options.bypassCache && !options.source && cache.data && cache.expiresAt > now) {
-    return cache.data;
+  const useCache = !options.source && !options.bypassCache;
+  if (useCache) {
+    const cached = registryCache.get(CACHE_KEY);
+    if (cached) return cached;
   }
 
   const info = registryIdlInfo();
@@ -197,9 +206,6 @@ export async function fetchRegistryEntries(
   }
 
   const result = decodeRegistryAccounts(accounts, info);
-  if (!options.source) {
-    cache.data = result;
-    cache.expiresAt = now + CACHE_TTL_MS;
-  }
+  if (!options.source) registryCache.set(CACHE_KEY, result);
   return result;
 }
