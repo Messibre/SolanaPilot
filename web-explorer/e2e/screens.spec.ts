@@ -49,4 +49,20 @@ test.describe("screenshots", () => {
       await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
     });
   });
+
+  test("T-088 pages: My Programs, Activity, Profile (signed in as wallet A)", async ({ page, signedIn }) => {
+    expect(signedIn.address).toBeTruthy();
+    await shoot(page, "t088-my-programs", async () => {
+      await page.goto("/programs");
+      await expect(page.getByRole("heading", { name: "My Programs" })).toBeVisible();
+    });
+    await shoot(page, "t088-activity", async () => {
+      await page.goto("/activity");
+      await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
+    });
+    await shoot(page, "t088-profile", async () => {
+      await page.goto("/profile");
+      await expect(page.getByRole("list", { name: "Your programs" })).toBeVisible();
+    });
+  });
 });

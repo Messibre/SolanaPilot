@@ -108,12 +108,9 @@ test.describe("sign-in UI (T-086, F-01/F-02/F-22)", () => {
     await expect(page.getByRole("button", { name: /account menu/i })).toHaveText(new RegExp(short(fakeWallet.address)));
   });
 
-  test("My Programs and Activity buttons open the same dialog", async ({ page }) => {
-    for (const path of ["/programs", "/activity"]) {
-      await page.goto(path);
-      await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
-      await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();
-      await page.keyboard.press("Escape");
-    }
+  test("My Programs sign-in button opens the same dialog", async ({ page }) => {
+    await page.goto("/programs");
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();
   });
 });

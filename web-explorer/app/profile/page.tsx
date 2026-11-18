@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { programsForUser } from "@/lib/registry/server";
 import { Header, MobileNav } from "@/components/registry/header";
 import { Footer } from "@/components/registry/footer";
 import { ProfileView } from "./profile-view";
@@ -19,6 +20,8 @@ export default async function ProfilePage() {
   if (!session?.user?.id) {
     redirect("/?auth_required=true");
   }
+  const mine = await programsForUser(session.user.id);
+  const programs = mine.ok ? mine.programs.map((x) => ({ programId: x.programId, programName: x.programName })) : null;
 
   return (
     <>
@@ -34,7 +37,7 @@ export default async function ProfilePage() {
           className="flex-1 container mx-auto px-4 py-8"
           tabIndex={-1}
         >
-          <ProfileView />
+          <ProfileView programs={programs} />
         </main>
 
         <Footer />

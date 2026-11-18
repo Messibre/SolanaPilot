@@ -177,6 +177,33 @@ export function filterPrograms(
   });
 }
 
+/** Programs whose authority (creator) is one of the given wallets. */
+export function filterByAuthorities(programs: ProgramRecord[], wallets: readonly string[]): ProgramRecord[] {
+  const set = new Set(wallets);
+  return programs.filter((p) => set.has(p.creator));
+}
+
+export interface ActivityItem {
+  program: ProgramRecord;
+  kind: "registered" | "updated";
+  at: string;
+}
+
+/**
+ * Recent registrations and updates, newest first, derived from registry entries' last-updated time
+ * (the registry keeps no event log, so this is a snapshot, not a live stream).
+ */
+export function recentActivity(programs: ProgramRecord[], limit = 50): ActivityItem[] {
+  return [...programs]
+    .sort((a, b) => new Date(b.lastDeployed).getTime() - new Date(a.lastDeployed).getTime())
+    .slice(0, limit)
+    .map((program) => ({
+      program,
+      kind: new Date(program.lastDeployed).getTime() > new Date(program.registeredAt).getTime() ? "updated" : "registered",
+      at: program.lastDeployed,
+    }));
+}
+
 export function sortPrograms(programs: ProgramRecord[], sort: SortOption): ProgramRecord[] {
   const out = [...programs];
   switch (sort) {

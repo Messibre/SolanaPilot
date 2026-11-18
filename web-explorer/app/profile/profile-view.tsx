@@ -10,7 +10,13 @@ interface IdentityItem {
   providerAccountId: string;
 }
 
-export function ProfileView() {
+interface ProfileProgram {
+  programId: string;
+  programName: string;
+}
+
+/** `programs` is resolved on the server from the user's linked wallets; null = registry unavailable. */
+export function ProfileView({ programs }: { programs: ProfileProgram[] | null }) {
   const [identities, setIdentities] = useState<IdentityItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -184,6 +190,26 @@ export function ProfileView() {
           )}
         </div>
       </div>
+
+      <section aria-labelledby="my-programs-title" className="p-6 rounded-lg border border-border bg-surface space-y-3">
+        <h2 id="my-programs-title" className="text-sm font-medium text-foreground">
+          Programs registered by your wallets
+        </h2>
+        {programs === null ? (
+          <p role="alert" className="text-xs text-danger">The registry is unavailable right now.</p>
+        ) : programs.length === 0 ? (
+          <p className="text-xs text-text-muted">No programs registered by your linked wallets yet.</p>
+        ) : (
+          <ul aria-label="Your programs" className="divide-y divide-border rounded-md border border-border">
+            {programs.map((p) => (
+              <li key={p.programId} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="font-medium text-foreground">{p.programName}</span>
+                <span className="font-mono text-text-muted">{p.programId.slice(0, 6)}…{p.programId.slice(-6)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <WalletModal
         isOpen={isWalletModalOpen}
