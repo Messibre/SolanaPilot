@@ -18,3 +18,9 @@ node_modules/
 *.log
 coverage/
 .DS_Store
+
+# Playwright E2E output
+/test-results/
+/playwright-report/
+/e2e/.logs/
+/e2e/.auth/

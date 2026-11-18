@@ -1,0 +1,101 @@
+{
+  "wallets": {
+    "A": {
+      "seedByte": 1,
+      "address": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9"
+    },
+    "B": {
+      "seedByte": 2,
+      "address": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu"
+    },
+    "C": {
+      "seedByte": 3,
+      "address": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse"
+    },
+    "Stranger": {
+      "seedByte": 9,
+      "address": "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf"
+    }
+  },
+  "programId": "HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa",
+  "entries": [
+    {
+      "programId": "FR5pWwinRBn35GNhg7bsvw8Q13kRept2pm561DwZCQzT",
+      "pda": "GC6ftgS1x6FktjrZ16Kx9wYhF76UcKKaqRbxQFL3Jec5",
+      "instructionCount": 3,
+      "registeredAt": 1763003600,
+      "lastUpdated": 1763090000,
+      "generatorVersion": "1.0.0",
+      "deploymentCount": 12,
+      "bump": 254,
+      "programName": "Token Vault",
+      "description": "Simple SPL token vault with deposit and withdraw.",
+      "creator": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9"
+    },
+    {
+      "programId": "4Yk9HoDSfJv9QcmJbLcXdWVgS7nfvdUqiVcvbSu8VBru",
+      "pda": "9LbZUYMRAgoCg6Qes5ELuiCEUWi18nAXAurfKXYd3itd",
+      "instructionCount": 3,
+      "registeredAt": 1763007200,
+      "lastUpdated": 1763007800,
+      "generatorVersion": "1.0.0",
+      "deploymentCount": 4,
+      "bump": 254,
+      "programName": "Escrow Swap",
+      "description": "Two-party escrow for token swaps.",
+      "creator": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9"
+    },
+    {
+      "programId": "2FmTRNa4NTmmswmafCReLTHRTEMVEMUmzgRdBLrDRk57",
+      "pda": "4So8kA2BCfQD4zhvfYVqhWiyrXBgRPNRuoicJdh9G36c",
+      "instructionCount": 3,
+      "registeredAt": 1763010800,
+      "lastUpdated": 1763011400,
+      "generatorVersion": "1.0.0",
+      "deploymentCount": 3,
+      "bump": 254,
+      "programName": "<img src=x onerror=alert(1)>",
+      "description": "<script>alert(\"xss\")</script> program name with HTML.",
+      "creator": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu"
+    },
+    {
+      "programId": "6hbecbh36EMK6yAi5NZ9bLZEuRsWFt6qLa2SyMQGXs7H",
+      "pda": "2t2uAzmxvzM5caJZUeUd4Qg4Qcu39x978yoUzyher8fQ",
+      "instructionCount": 3,
+      "registeredAt": 1763014400,
+      "lastUpdated": 1763015000,
+      "generatorVersion": "1.0.0",
+      "deploymentCount": 4,
+      "bump": 254,
+      "programName": "Ünïcödé 程序 🚀",
+      "description": "Unicode name and émojis ✓",
+      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse"
+    },
+    {
+      "programId": "GJHr8Ed7QYcqMtMahHHoEzBki9YaBK3PLjwcwkhfjvWT",
+      "pda": "GREN2fzMuD8toUSXpx6sxBdhir2mLxxhMQdzxxKmbw4K",
+      "instructionCount": 50,
+      "registeredAt": 1763018000,
+      "lastUpdated": 1763018600,
+      "generatorVersion": "1.0.0",
+      "deploymentCount": 5,
+      "bump": 254,
+      "programName": "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345",
+      "description": "Exactly 32 characters in the name.",
+      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse"
+    },
+    {
+      "programId": "8squmWTMsHkFf5FSSAx9U5afqdCwqdLgmqKygTBf3T6U",
+      "pda": "3QQQK9EU5mvv4XsKLbjP9y4bBsZ2eWjmBYw36MMAmCsH",
+      "instructionCount": 3,
+      "registeredAt": 1763021600,
+      "lastUpdated": 1763022200,
+      "generatorVersion": "v1.2.3",
+      "deploymentCount": 6,
+      "bump": 254,
+      "programName": "Long Description",
+      "description": "LLLLLLLLLLLLLLLLLLLL This description is deliberately long to test wrapping and truncation in the table and cards. This description is deliberately long to test wrapping and truncation in the table an",
+      "creator": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu"
+    }
+  ]
+}
