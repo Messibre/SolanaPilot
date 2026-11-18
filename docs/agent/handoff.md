@@ -1,90 +1,57 @@
-# SolanaPilot Refactor Handoff — Final Status Summary
+# SolanaPilot Handoff — Phase 8 snapshot (after T-089)
 
-> **PROJECT REFACTORING GOAL 100% COMPLETE**  
-> Every task in `taskslist.md` (`T-000` through `T-073`) is marked `[x]` with zero open blockers. The entire platform is refactored, tested, verified, and packaged for Solana hackathon builders.
+- **Date (UTC)**: 2026-11-19 02:40
+- **Branch**: `feat/refactor` (local commits only, nothing pushed)
+- **Phase**: 8 — fix the external review findings and prove each fix in a real browser
+- **Last task**: T-089 (link/unlink hardening). Next eligible: **T-090** (build quality gates and headers)
+- **Open blockers**: none in Phase 8 (see `BLOCKERS.md` for older items)
+- **Status of Phase 8**: T-080…T-089 `[x]`; T-090…T-096 `[ ]`
 
-- **Date (UTC)**: 2026-11-09 09:30
-- **Final Status**: **COMPLETED (All 73 Tasks [x], Ready for Production)**
-- **Branch**: `feat/refactor` (Clean tree, local commits only, zero pushes to remote per Hard Rule 1 & 2)
-- **Extension Test Suite**: `npm run verify` -> **PASS (35 test files, 354 tests, boundaries OK, secrets OK, ADRs OK)**
-- **Web Explorer Test Suite**: `npm run verify` -> **PASS (7 test files, 57 tests, tsc OK, lint OK)**
-- **Anchor Smart Contract**: `anchor test --skip-build` -> **PASS (1 test file, 18 tests on devnet/localnet)**
-- **Total Passing Tests**: **429 automated tests (100% passing)**
-- **Packaged Artifact**: `solanapilot-1.0.0.vsix` (451.84 KB, git-ignored, 0 secrets, 0 source maps, 0 tests)
-- **Deployed Devnet Program**: `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa` (Verified slot `519298165`)
+## Verification at this snapshot
 
----
+| Suite | Command | Result |
+|---|---|---|
+| Extension | `npm run verify` (root) | PASS, 354 tests, secrets OK |
+| Web unit | `cd web-explorer && npm run verify` | PASS, 90 tests |
+| Web E2E | `cd web-explorer && npm run e2e` (clean `.next`) | PASS, 41 scenarios |
 
-## 1. Executive Status Across All Phases
+The earlier "100% complete" summary (Phase 0–7, 2026-11-09) was based on unit tests and fakes; the
+external review (`docs/review/external-review-2026-11-18.md`) showed sign-in, data decoding and several
+buttons did not work. Phase 8 exists to close that gap with browser-level proof.
 
-| Phase | Description | Task Count | Status | Key Deliverables |
-|---|---|---|---|---|
-| **Phase 0** | Harness & Baseline | 5 (`T-000`–`T-004`) | **100% COMPLETE** | Vitest harness, Prettier, verify command, check:secrets, check:boundaries. |
-| **Phase 1** | Core Foundations | 8 (`T-010`–`T-017`) | **100% COMPLETE** | Typed errors, Zod config, redaction, pathGuard, urlGuard (SSRF), injectionScreen, prereqs. |
-| **Phase 2** | AI Providers & Gateway | 7 (`T-020`–`T-026`) | **100% COMPLETE** | Multi-provider gateway (Gemini, Claude, OpenAI, Ollama), structured generation, mock provider. |
-| **Phase 3** | ReAct Agent Engine | 8 (`T-030`–`T-037`) | **100% COMPLETE** | 8-stage pipeline, ReAct loop, 8 skills, run budget, token accounting, execution receipts. |
-| **Phase 4** | Anchor Registry Contract | 7 (`T-040`–`T-046`) | **100% COMPLETE** | Anchor 0.31.1, checked math, custom errors, devnet deploy (`HsgU4d...`), client sync. |
-| **Phase 5** | Extension UI & Packaging | 5 (`T-050`–`T-054`) | **100% COMPLETE** | Thin `extension.ts` (<120 lines), WCAG AA chat panel, secret storage key store, deploy runner. |
-| **Phase 6** | Web Explorer | 10 (`T-060`–`T-069`) | **100% COMPLETE** | Next.js 16, Auth.js v5, SIWS (ed25519), account linking, Prisma 6, security headers, smoke suite. |
-| **Phase 7** | Docs, Release & Final Audit | 4 (`T-070`–`T-073`) | **100% COMPLETE** | Docs overhaul, Mermaid architecture, ADRs 0001–0006 with numeric triggers, VSIX, READINESS.md. |
+## What a fresh session must know
 
----
+**Environment**
+- Test DB: local Docker container `solanapilot-testdb` (postgres:16, `127.0.0.1:55432`), created with the
+  human's approval. `DATABASE_URL_TEST` lives in git-ignored `web-explorer/.env.local`. Start it with
+  `docker start solanapilot-testdb` (Docker Desktop must be running). Never use `DATABASE_URL` in tests.
+- `@playwright/test` is pinned `~1.63.0` to reuse the locally installed Chromium build 1243.
+- `npm run e2e` builds the production app (~1–3 min) on free ports, starts `scripts/mock-rpc.mjs`, wipes
+  and migrates the test DB (`npm run db:deploy`), then runs `e2e/**/*.spec.ts`.
+  `E2E_SKIP_BUILD=1` reuses the last build. Screenshots: `e2e/screens.spec.ts` -> `docs/release/screens/`.
 
-## 2. Key Architecture Conventions & Discoveries
+**Conventions established in Phase 8**
+- Harness: `e2e/fixtures.ts` (`db`, `mockRpc`, `seededRegistry`, `fakeWallet` with `switchTo`,
+  `signedIn`, auto `logGuard`). Expected errors must be allowed per scenario with `logGuard.allow(/…/)`.
+- Each scenario gets its own `x-forwarded-for` (E2E env sets `TRUST_PROXY=1`) so rate limits don't leak.
+- Arrange sessions over the real Auth.js endpoints with `e2e/support/siws.ts` (`signInViaApi`), never by
+  forging cookies; user-facing flows are always clicked.
+- Server-only modules import `server-only`; Vitest aliases it to `test/stubs/server-only.ts`.
+- Registry data: `lib/solana.ts` (server-only, IDL-driven decode, typed `RegistryError`),
+  `lib/registry/index.ts` (client-safe helpers), `lib/registry/server.ts` (session-aware queries).
+- Auth: `auth.config.ts` (edge-safe, shared) + `auth.ts` (providers, DB) + `proxy.ts` (Next 16).
+  SIWS domain/URI come from `AUTH_URL` (`siwsExpectations()`), never from request headers.
+- Tailwind tokens: `bg-surface`, `text-text-muted`, … are registered in `app/globals.css` `@theme`.
 
-1. **Vendor-Neutral AI Gateway**:
-   - Anthropic, OpenAI-compatible, and Ollama providers implemented using standard Node.js `fetch` with zero third-party SDK dependencies.
-   - Loopback access (`127.0.0.1`) permitted exclusively for Ollama local offline development under the SSRF policy.
-2. **Deterministic Agent Pipeline & Compiler Repair**:
-   - Replaced open-ended agent frameworks with an explicit finite state graph over 8 stages.
-   - Compiler errors from `anchor build` feed back into a bounded fix loop (strictly capped at 3 attempts).
-3. **Defense-in-Depth Security**:
-   - `pathGuard`: Canonical workspace sandboxing; blocks `.env*`, `.git/`, and `*keypair*.json`.
-   - `urlGuard`: Blocks private IPs, link-local, and cloud metadata (`169.254.169.254`).
-   - `injectionScreen`: Pre-screens prompts and tool fetches for prompt injection signatures.
-   - `devnetGuard`: Enforces that `solana config get` points to devnet or localhost before any tx.
-4. **Web Explorer Dual Authentication**:
-   - Next.js 16 + Auth.js v5 with stateless JWT sessions.
-   - SIWS verifies ed25519 signatures with `tweetnacl`.
-   - Nonce replay prevented by atomic PostgreSQL consumption (`updateMany` with `usedAt: null, expiresAt > now`).
-   - Multi-identity linking at `/profile` allows linking both GitHub and Solana wallet credentials.
-5. **Observability & Operational Verification**:
-   - Lightweight `/api/health` and deep `/api/ready` endpoints.
-   - Automated integration smoke script (`web-explorer/scripts/smoke.mjs`) verifying positive and negative status codes (200, 503, 400, 413).
-   - Documented quantified rollback triggers in `docs/release/rollback.md`.
+**Deviations a reviewer should know about** (all stated in commit bodies)
+- F-18 (analytics) fix pulled forward from T-091 because the log guard failed every page.
+- `app/globals.css` token registration done in T-086 (dialog was transparent); scope expansion.
+- `vitest.config.ts` + `test/stubs/` touched in T-083 for `server-only`.
+- `docs/TESTING.md` is force-added (root `.gitignore` ignores `TESTING.md`).
+- Some red-green checks were done by reasoning only (Host-spoof, concurrency race, ready 503); listed
+  in the commit bodies.
 
----
-
-## 3. Production Verification Records
-
-```bash
-# Extension verification (root)
-npm run verify
-# -> 35 test files, 354 tests passed, boundaries OK, secrets OK, ADRs OK
-
-# Web Explorer verification
-cd web-explorer && npm run verify
-# -> 7 test files, 57 tests passed, tsc OK, lint OK
-
-# Anchor contract integration tests
-anchor test --skip-build
-# -> 1 test file, 18 on-chain tests passed
-
-# ADR validator
-node scripts/check-adrs.mjs
-# -> 6 ADRs verified with numeric reversal triggers
-
-# Web Explorer smoke suite (against local Next.js server)
-node web-explorer/scripts/smoke.mjs http://localhost:3001
-# -> 4/4 checks passed (health 200, ready status, malformed 400, oversized 413)
-
-# Extension packaging
-npx @vscode/vsce package --no-dependencies
-# -> Packaged solanapilot-1.0.0.vsix (451.84 KB, 10 files, 0 secrets, 0 maps, 0 tests)
-```
-
----
-
-## 4. Final Handoff Sign-Off
-
-The refactor of SolanaPilot into a secure, modular, multi-provider AI toolkit for Solana hackathon builders is complete. All code is committed to local branch `feat/refactor`. All rules in `Agent.md` were upheld with zero mainnet transactions, zero leaked secrets, zero unapproved dependencies, and full test suite verification.
+**Known visual issues still open** (from screenshots; owned by T-091/T-092)
+- "Skip to main content" always visible (F-15); version shows "vv1.2.3" (F-16).
+- At 390 px the registry table's right columns are cut off and the fixed bottom nav covers the last row.
+- Logo very dark on the dark header.
