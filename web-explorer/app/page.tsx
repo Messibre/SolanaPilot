@@ -2,7 +2,15 @@ import { Header, MobileNav } from "@/components/registry/header";
 import { Footer } from "@/components/registry/footer";
 import { RegistryExplorer } from "@/components/registry/registry-explorer";
 
-export default function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const authRequired = params.auth_required === "true";
+  const authError = params.auth_error === "true";
+
   return (
     <>
       {/* Skip to main content link for accessibility */}
@@ -21,6 +29,16 @@ export default function HomePage() {
           className="flex-1 container mx-auto px-3 sm:px-4 py-4 sm:py-6 md:py-8"
           tabIndex={-1}
         >
+          {(authRequired || authError) && (
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-accent/40 bg-surface px-4 py-3 text-xs sm:text-sm text-foreground"
+            >
+              {authError
+                ? "Sign-in did not complete. Please try again."
+                : "Please sign in to view that page."}
+            </div>
+          )}
           <RegistryExplorer />
         </main>
         

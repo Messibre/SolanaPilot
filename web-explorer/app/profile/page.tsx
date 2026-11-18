@@ -1,4 +1,6 @@
 import { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { Header, MobileNav } from "@/components/registry/header";
 import { Footer } from "@/components/registry/footer";
 import { ProfileView } from "./profile-view";
@@ -8,7 +10,16 @@ export const metadata: Metadata = {
   description: "View and manage your SolanaPilot developer profile and linked authentication identities.",
 };
 
-export default function ProfilePage() {
+// Rendered per request: the page depends on the session (F-07: it used to be prerendered).
+export const dynamic = "force-dynamic";
+
+export default async function ProfilePage() {
+  // Second gate after proxy.ts: never render the profile without a verified session.
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/?auth_required=true");
+  }
+
   return (
     <>
       <a href="#main-content" className="skip-link">

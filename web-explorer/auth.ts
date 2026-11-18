@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
+import { authConfig } from "./auth.config";
 import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
 
 export interface AuthDatabase {
@@ -133,6 +134,7 @@ export function shapeAuthSession(params: {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  ...authConfig,
   providers: [
     GitHub({
       clientId: process.env.AUTH_GITHUB_ID,
@@ -184,11 +186,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  session: {
-    strategy: "jwt",
-  },
-  secret: process.env.AUTH_SECRET,
   callbacks: {
+    ...authConfig.callbacks,
     async signIn({ user, account }) {
       // Credentials provider authorize already handled validation and user upsert
       if (account?.provider === "solana") {
@@ -211,38 +210,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
     },
 
-    async jwt({ token, user }) {
+    /**
+     * Provider names are loaded at sign-in and on an explicit session update only (F-21),
+     * not on every session read.
+     */
+    async jwt({ token, user, trigger }) {
       if (user?.id) {
         token.sub = user.id;
+        token.name = user.name ?? token.name;
       }
 
-      if (token.sub) {
+      if (token.sub && (user?.id || trigger === "update")) {
         try {
           token.providers = await getUserProviderNames(prismaAuthDb, token.sub);
         } catch {
+          console.warn("[auth] could not load linked providers; session keeps the previous list");
           token.providers = token.providers ?? [];
         }
       }
 
       return token;
-    },
-
-    async session({ session, token }) {
-      const userId = token.sub ?? "";
-      const providers = Array.isArray(token.providers)
-        ? (token.providers as string[])
-        : [];
-
-      const shaped = shapeAuthSession({
-        userId,
-        providers,
-        expires: session.expires ? new Date(session.expires).toISOString() : new Date().toISOString(),
-      });
-
-      return {
-        ...session,
-        ...shaped,
-      };
     },
   },
 });
