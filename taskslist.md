@@ -524,7 +524,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: F-05. `/programs` ("My Programs"): signed-out → prompt that opens the sign-in dialog; signed-in → programs whose authority is one of the user's **linked wallets** (the server resolves wallets from the session; the client never sends the authority for this view), with a clear empty state. Profile page shows the same list under the linked identities. `/activity`: derive "recent registrations and updates" from registry entries sorted by `lastUpdated`; remove the claim of "live events" unless it is true. Remove or relabel anything that is not implemented.
   - Done when: E2E: sign in with the fake wallet whose address is the authority of two seeded programs → exactly those two appear; a second wallet sees none; signed-out sees the prompt; `/activity` shows seeded entries in `lastUpdated` order.
 
-- [ ] **T-089 · Link and unlink hardening** `[AUTH]` `[UI]`
+- [x] **T-089 · Link and unlink hardening** `[AUTH]` `[UI]`
   - Needs: T-088
   - Scope: `web-explorer/lib/accounts/**`, `web-explorer/app/api/account/**`, `web-explorer/auth.ts`, `web-explorer/app/profile/**`
   - Do: F-12, F-13. Unlink inside a transaction that locks the user's identity rows (or serializable isolation) so concurrent unlinks cannot leave zero. Link catches unique-violation and returns 409. Implement **GitHub linking for a signed-in user** with a signed, short-lived "link intent" so the `signIn` callback attaches the GitHub identity to the **current user** instead of creating a new one; refuse if that GitHub identity belongs to another user.
