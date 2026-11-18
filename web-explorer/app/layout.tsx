@@ -65,7 +65,8 @@ export default function RootLayout({
         >
           {children}
         </ThemeProvider>
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {/* Vercel Analytics only exists on Vercel (or when explicitly enabled); elsewhere its script 404s (F-18). */}
+        {(process.env.VERCEL === '1' || process.env.NEXT_PUBLIC_ENABLE_ANALYTICS === '1') && <Analytics />}
       </body>
     </html>
   )
