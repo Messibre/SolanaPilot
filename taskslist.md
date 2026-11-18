@@ -488,13 +488,13 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: F-03, F-20, F-23. Take the account name and program ID from the IDL (no hardcoded `"ProgramEntry"` or `PROGRAM_ID`). Decode each account inside its own try/catch; skip bad accounts and report a `skipped` count. Replace substring-based `mapError` with typed errors (`rpc_unreachable`, `idl_mismatch`, `decode_failed`). Demo data may be shown **only** when the RPC is unreachable, never for decode errors; the banner must say which one happened.
   - Done when: unit test decodes accounts encoded by Anchor's coder from the real `idl.json` (regression test that fails with the old code); E2E: seeded RPC shows all decoded rows; `corrupt` mode shows the good rows plus a "1 entry could not be read" notice; `down` mode shows the demo banner with the text "RPC unreachable".
 
-- [ ] **T-083 · Move chain reads to the server** `[UI]` `[DATA]`
+- [x] **T-083 · Move chain reads to the server** `[UI]` `[DATA]`
   - Needs: T-082
   - Scope: `web-explorer/components/registry/**`, `web-explorer/app/api/programs/route.ts`, `web-explorer/lib/solana.ts`, `web-explorer/lib/registry/**`, `web-explorer/package.json`, `web-explorer/.env.example`, `setup.md` (env table only)
   - Do: F-04. Add `server-only` and import it in `lib/solana.ts` and `lib/db.ts`. The explorer UI fetches `/api/programs` (with page size and offset controls). Remove the double cache (`lib/solana.ts` plus `serverRegistryCache`): keep one. Stop using `NEXT_PUBLIC_SOLANA_RPC_URL` for reads; remove it from `.env.example` and the env table unless something else needs it.
   - Done when: `next build` succeeds; `grep -r "coral-xyz/anchor" .next/static` finds nothing; E2E asserts no network request goes to the mock RPC port **from the browser** (only the server talks to it); pagination via UI clicks works.
 
-- [ ] **T-084 · Separate client-safe and server-only SIWS code**
+- [x] **T-084 · Separate client-safe and server-only SIWS code**
   - Needs: T-083
   - Scope: `web-explorer/lib/siws/**`, `web-explorer/components/auth/**`, `web-explorer/auth.ts`, `web-explorer/app/api/**` (import paths only)
   - Do: F-14. Split into `lib/siws/format.ts` (pure: message format/parse, no `db`, no Node `crypto`) and `lib/siws/verify.ts` + `lib/siws/nonce-store.ts` (server-only). Client components import only `format.ts`.
