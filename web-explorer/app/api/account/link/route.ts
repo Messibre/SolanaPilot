@@ -64,7 +64,10 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json(
+      { error: result.error, code: result.code },
+      { status: result.code === "conflict" ? 409 : 400 },
+    );
   }
 
   return NextResponse.json({ success: true, address: verifyResult.data.address });

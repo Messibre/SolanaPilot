@@ -3,6 +3,9 @@ import GitHub from "next-auth/providers/github";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { authConfig } from "./auth.config";
+import { cookies } from "next/headers";
+import { prismaAccountLinkDb, resolveGitHubSignIn } from "@/lib/accounts";
+import { LINK_INTENT_COOKIE, verifyLinkIntent } from "@/lib/accounts/link-intent";
 import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
 import { siwsExpectations } from "@/lib/env";
 
@@ -197,6 +200,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       if (!account?.provider || !account.providerAccountId) {
         return false;
+      }
+
+      if (account.provider === "github") {
+        // F-13: a signed link intent (set from Profile) attaches GitHub to the CURRENT user.
+        const jar = await cookies();
+        const intentUserId = verifyLinkIntent(jar.get(LINK_INTENT_COOKIE)?.value, process.env.AUTH_SECRET ?? "");
+        jar.delete(LINK_INTENT_COOKIE);
+        try {
+          const resolved = await resolveGitHubSignIn(prismaAccountLinkDb, {
+            providerAccountId: account.providerAccountId,
+            intentUserId,
+          });
+          if (!resolved.ok) return "/profile?link_error=github_in_use";
+          if (resolved.userId) {
+            user.id = resolved.userId;
+            return true;
+          }
+        } catch {
+          console.warn("[auth] GitHub sign-in could not be resolved against the database");
+          return false;
+        }
       }
 
       try {

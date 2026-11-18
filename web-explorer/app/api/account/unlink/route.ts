@@ -43,7 +43,10 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json(
+      { error: result.error, code: result.code },
+      { status: result.code === "last_identity" ? 409 : 404 },
+    );
   }
 
   return NextResponse.json({ success: true });

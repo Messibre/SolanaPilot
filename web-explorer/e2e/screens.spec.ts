@@ -50,6 +50,18 @@ test.describe("screenshots", () => {
     });
   });
 
+  test("T-089 profile with two linked wallets", async ({ page, signedIn, fakeWallet }) => {
+    expect(signedIn.address).toBeTruthy();
+    await page.goto("/profile");
+    await fakeWallet.switchTo(2);
+    await page.getByRole("button", { name: "Link Phantom wallet" }).click();
+    await expect(page.getByRole("list", { name: "Linked sign-in methods" }).getByRole("listitem")).toHaveCount(2);
+    await shoot(page, "t089-profile-linked", async () => {
+      await page.goto("/profile");
+      await expect(page.getByRole("list", { name: "Linked sign-in methods" }).getByRole("listitem")).toHaveCount(2);
+    });
+  });
+
   test("T-088 pages: My Programs, Activity, Profile (signed in as wallet A)", async ({ page, signedIn }) => {
     expect(signedIn.address).toBeTruthy();
     await shoot(page, "t088-my-programs", async () => {

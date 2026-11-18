@@ -56,6 +56,8 @@ export interface FakeWallet {
   corruptNextSignature(): Promise<void>;
   /** Next signMessage call rejects as if the user pressed "Cancel". */
   rejectNextSignature(): Promise<void>;
+  /** Switch the wallet's active account (persists for the current page only). */
+  switchTo(seedByte: number): Promise<string>;
 }
 
 export interface LogGuard {
@@ -110,9 +112,9 @@ async function installWallet(page: Page, seedByte: number): Promise<void> {
         nacl: Nacl;
         phantom?: unknown;
         solana?: unknown;
-        __fakeWallet: { next: "ok" | "corrupt" | "reject"; address: string };
+        __fakeWallet: { next: "ok" | "corrupt" | "reject"; address: string; useSeed(b: number): void };
       };
-      const kp = w.nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(sb));
+      let kp = w.nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(sb));
       const other = w.nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(250));
       const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
       const b58 = (bytes: Uint8Array): string => {
@@ -137,14 +139,23 @@ async function installWallet(page: Page, seedByte: number): Promise<void> {
         for (let k = digits.length - 1; k >= 0; k--) out += ALPHABET[digits[k]];
         return out;
       };
-      const address = b58(kp.publicKey);
+      let address = b58(kp.publicKey);
       const publicKey = {
         toBase58: () => address,
         toString: () => address,
         toBytes: () => kp.publicKey,
         equals: (o: { toBase58(): string }) => o?.toBase58?.() === address,
       };
-      w.__fakeWallet = { next: "ok", address };
+      w.__fakeWallet = {
+        next: "ok",
+        address,
+        // Simulates the user switching accounts inside the wallet extension.
+        useSeed(b: number) {
+          kp = w.nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(b));
+          address = b58(kp.publicKey);
+          w.__fakeWallet.address = address;
+        },
+      };
       const listeners: Record<string, Array<(...a: unknown[]) => void>> = {};
       const provider = {
         isPhantom: true,
@@ -262,6 +273,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         await page.evaluate(() => {
           (window as unknown as { __fakeWallet: { next: string } }).__fakeWallet.next = "corrupt";
         });
+      },
+      async switchTo(seedByte: number) {
+        await page.evaluate((b) => {
+          (window as unknown as { __fakeWallet: { useSeed(x: number): void } }).__fakeWallet.useSeed(b);
+        }, seedByte);
+        return walletAddress(seedByte);
       },
       async rejectNextSignature() {
         await page.evaluate(() => {

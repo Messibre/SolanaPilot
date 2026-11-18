@@ -33,6 +33,6 @@ test.describe("session guard (T-085, F-07)", () => {
     await page.goto("/profile");
     await expect(page).toHaveURL(/\/profile$/);
     await expect(page.getByRole("heading", { name: "Developer Profile & Identities" })).toBeVisible();
-    await expect(page.getByText(`${address.slice(0, 6)}...${address.slice(-6)}`)).toBeVisible();
+    await expect(page.getByText(`${address.slice(0, 4)}…${address.slice(-4)}`).first()).toBeVisible();
   });
 });

@@ -3,8 +3,11 @@ import {
   linkIdentity,
   unlinkIdentity,
   getUserIdentities,
+  resolveGitHubSignIn,
+  IdentityConflictError,
   type AccountLinkDatabase,
 } from "./index";
+import { createLinkIntent, verifyLinkIntent } from "./link-intent";
 
 class FakeAccountLinkDb implements AccountLinkDatabase {
   users: Array<{ id: string }> = [];
@@ -35,6 +38,9 @@ class FakeAccountLinkDb implements AccountLinkDatabase {
     providerAccountId: string;
     userId: string;
   }) {
+    if (this.identities.some((i) => i.provider === data.provider && i.providerAccountId === data.providerAccountId)) {
+      throw new IdentityConflictError();
+    }
     const record = {
       id: `id_${this.idCounter++}`,
       provider: data.provider,
@@ -45,18 +51,15 @@ class FakeAccountLinkDb implements AccountLinkDatabase {
     return { ...record };
   }
 
-  async deleteIdentity(provider: string, providerAccountId: string, userId: string) {
+  async deleteIdentityUnlessLast(userId: string, provider: string, providerAccountId: string) {
+    const mine = this.identities.filter((i) => i.userId === userId);
     const idx = this.identities.findIndex(
-      (i) =>
-        i.provider === provider &&
-        i.providerAccountId === providerAccountId &&
-        i.userId === userId
+      (i) => i.userId === userId && i.provider === provider && i.providerAccountId === providerAccountId,
     );
-    if (idx !== -1) {
-      this.identities.splice(idx, 1);
-      return true;
-    }
-    return false;
+    if (idx === -1) return "not_found" as const;
+    if (mine.length <= 1) return "last" as const;
+    this.identities.splice(idx, 1);
+    return "deleted" as const;
   }
 }
 
@@ -136,7 +139,8 @@ describe("Account Linking & Unlinking (T-066)", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toMatch(/cannot unlink the only remaining identity/i);
+      expect(result.error).toMatch(/can't unlink your only sign-in method/i);
+      expect(result.code).toBe("last_identity");
     }
 
     // Identity was not removed
@@ -186,5 +190,50 @@ describe("Account Linking & Unlinking (T-066)", () => {
     if (!result.ok) {
       expect(result.error).toMatch(/identity not found/i);
     }
+  });
+});
+
+describe("GitHub linking and link intents (T-089, F-13)", () => {
+  const SECRET = "test-secret-0123456789abcdef0123456789";
+
+  it("link intent round-trips and rejects forged or expired tokens", () => {
+    const now = 1_000_000_000_000;
+    const token = createLinkIntent("user_1", SECRET, now);
+    expect(verifyLinkIntent(token, SECRET, now + 1000)).toBe("user_1");
+    expect(verifyLinkIntent(token, "other-secret-0123456789abcdef012345", now)).toBeNull();
+    expect(verifyLinkIntent(token.replace(/.$/, (c) => (c === "A" ? "B" : "A")), SECRET, now)).toBeNull();
+    expect(verifyLinkIntent(token, SECRET, now + 11 * 60 * 1000)).toBeNull();
+    expect(verifyLinkIntent(undefined, SECRET, now)).toBeNull();
+  });
+
+  it("with an intent, a fake GitHub profile attaches to the CURRENT user (no new user)", async () => {
+    const db = new FakeAccountLinkDb();
+    await db.createIdentity({ provider: "solana", providerAccountId: "wallet_A", userId: "user_wallet_first" });
+    const res = await resolveGitHubSignIn(db, { providerAccountId: "gh_42", intentUserId: "user_wallet_first" });
+    expect(res).toEqual({ ok: true, userId: "user_wallet_first" });
+    expect((await db.findIdentity("github", "gh_42"))?.userId).toBe("user_wallet_first");
+    expect(new Set(db.identities.map((i) => i.userId)).size).toBe(1);
+  });
+
+  it("refuses to link a GitHub account that belongs to another user", async () => {
+    const db = new FakeAccountLinkDb();
+    await db.createIdentity({ provider: "github", providerAccountId: "gh_42", userId: "someone_else" });
+    const res = await resolveGitHubSignIn(db, { providerAccountId: "gh_42", intentUserId: "user_wallet_first" });
+    expect(res).toEqual({ ok: false, code: "conflict" });
+    expect((await db.findIdentity("github", "gh_42"))?.userId).toBe("someone_else");
+  });
+
+  it("without an intent, sign-in resolves to the existing owner or asks for a new user", async () => {
+    const db = new FakeAccountLinkDb();
+    expect(await resolveGitHubSignIn(db, { providerAccountId: "gh_new", intentUserId: null })).toEqual({ ok: true, userId: null });
+    await db.createIdentity({ provider: "github", providerAccountId: "gh_old", userId: "u_old" });
+    expect(await resolveGitHubSignIn(db, { providerAccountId: "gh_old", intentUserId: null })).toEqual({ ok: true, userId: "u_old" });
+  });
+
+  it("link returns conflict when another user owns the identity", async () => {
+    const db = new FakeAccountLinkDb();
+    await db.createIdentity({ provider: "solana", providerAccountId: "wallet_B", userId: "user_B" });
+    const res = await linkIdentity(db, { userId: "user_A", provider: "solana", providerAccountId: "wallet_B" });
+    expect(res).toMatchObject({ ok: false, code: "conflict" });
   });
 });
