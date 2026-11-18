@@ -14,7 +14,7 @@ export const authConfig = {
   basePath: "/api/auth",
   pages: {
     // Users never land on the raw Auth.js pages; the home page shows the sign-in dialog.
-    signIn: "/?auth_required=true",
+    signIn: "/",
     error: "/?auth_error=true",
   },
   callbacks: {

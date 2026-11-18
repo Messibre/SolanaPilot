@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter, JetBrains_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
+import { AuthProvider } from '@/components/auth/auth-provider'
 import './globals.css'
 
 const inter = Inter({
@@ -63,7 +64,7 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          {children}
+          <AuthProvider>{children}</AuthProvider>
         </ThemeProvider>
         {/* Vercel Analytics only exists on Vercel (or when explicitly enabled); elsewhere its script 404s (F-18). */}
         {(process.env.VERCEL === '1' || process.env.NEXT_PUBLIC_ENABLE_ANALYTICS === '1') && <Analytics />}

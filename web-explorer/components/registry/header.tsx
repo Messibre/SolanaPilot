@@ -6,6 +6,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { HeaderAuth } from "@/components/auth/header-auth";
 
 const navItems = [
   { href: "/", label: "Explorer", icon: Compass },
@@ -78,12 +79,7 @@ export function Header() {
 
             <ThemeToggle />
 
-            <Link
-              href="/profile"
-              className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
-            >
-              Sign In
-            </Link>
+            <HeaderAuth />
           </div>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import { Header, MobileNav } from "@/components/registry/header";
 import { Footer } from "@/components/registry/footer";
 import { FolderCode } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { SignInButton } from "@/components/auth/header-auth";
 
 export const metadata: Metadata = {
   title: "My Programs | SolanaPilot Registry",
@@ -37,9 +37,10 @@ export default function MyProgramsPage() {
             <p className="text-text-muted text-xs max-w-sm mb-5">
               Connect your Solana devnet wallet to manage authority, inspect deployments, and review metadata for your registered programs.
             </p>
-            <Button size="sm" className="bg-accent text-accent-fg hover:opacity-90 text-xs">
-              Connect Wallet
-            </Button>
+            <SignInButton
+              label="Sign in"
+              className="inline-flex h-9 items-center justify-center rounded-md bg-accent px-4 text-xs font-medium text-accent-fg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+            />
           </div>
         </main>
 
