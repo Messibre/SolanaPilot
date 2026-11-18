@@ -470,7 +470,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
 
 ---
 
-- [ ] **T-080 · E2E harness (build this first)** `[HUMAN-ENV]`
+- [x] **T-080 · E2E harness (build this first)** `[HUMAN-ENV]`
   - Needs: T-073
   - Scope: `web-explorer/e2e/**`, `web-explorer/playwright.config.ts`, `web-explorer/scripts/mock-rpc.mjs`, `web-explorer/package.json`, `web-explorer/package-lock.json`, `web-explorer/.env.example`, `docs/review/external-review-2026-11-18.md`, `docs/TESTING.md`
   - Do: add `@playwright/test`. Playwright config starts the **production build** (`next build && next start`) on a free port, a **mock Solana RPC** (`scripts/mock-rpc.mjs`: JSON-RPC `getHealth`, `getProgramAccounts` returning accounts encoded with the program's real IDL via Anchor's coder — await the encoder, it is async — with CORS headers and switchable modes `ok|down|corrupt|slow` via a `/__mode` endpoint), and uses a separate **test database** from `DATABASE_URL_TEST` (never `DATABASE_URL`). Provide fixtures: `fakeWallet` (injects a `window.phantom.solana` with a real ed25519 keypair using `tweetnacl` inside the page, supports `connect` and `signMessage`), `signedIn` (signs in through the UI), `seededRegistry` (includes names with HTML, unicode, 32-char names, long descriptions). Copy the review findings file into `docs/review/`. `docs/TESTING.md` explains how to run it. Add `npm run e2e`. If `DATABASE_URL_TEST` or the Chromium download is unavailable, write a blocker (do not fake the database).
@@ -482,7 +482,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: F-06. Create the initial migration from the schema (`prisma migrate dev --name init` against the test DB) and commit it. Add scripts `db:deploy` (`prisma migrate deploy`) and `db:status`. `/api/ready` must fail (503) when tables are missing (query `users`, not `SELECT 1`). Document in `setup.md`: run `npm run db:deploy` once per database.
   - Done when: E2E scenario "fresh empty DB → `db:deploy` → app ready (200)" and "empty DB without deploy → ready is 503 with a clear reason" pass.
 
-- [ ] **T-082 · Fix registry decoding** `[DATA]`
+- [x] **T-082 · Fix registry decoding** `[DATA]`
   - Needs: T-080
   - Scope: `web-explorer/lib/solana.ts`, `web-explorer/lib/solana.test.ts`, `web-explorer/lib/registry/**`, `web-explorer/components/registry/registry-explorer.tsx`
   - Do: F-03, F-20, F-23. Take the account name and program ID from the IDL (no hardcoded `"ProgramEntry"` or `PROGRAM_ID`). Decode each account inside its own try/catch; skip bad accounts and report a `skipped` count. Replace substring-based `mapError` with typed errors (`rpc_unreachable`, `idl_mismatch`, `decode_failed`). Demo data may be shown **only** when the RPC is unreachable, never for decode errors; the banner must say which one happened.
