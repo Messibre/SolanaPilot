@@ -1,19 +1,23 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, JetBrains_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
+import { headers } from 'next/headers'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AuthProvider } from '@/components/auth/auth-provider'
 import './globals.css'
 
-const inter = Inter({
-  subsets: ['latin'],
+// Fonts are committed under public/fonts (OFL-1.1, see docs/DESIGN.md) so builds work offline (F-11).
+const inter = localFont({
+  src: '../public/fonts/inter-latin-var.woff2',
   variable: '--font-inter',
+  weight: '100 900',
   display: 'swap',
 })
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrainsMono = localFont({
+  src: '../public/fonts/jetbrains-mono-latin-var.woff2',
   variable: '--font-jetbrains-mono',
+  weight: '100 800',
   display: 'swap',
 })
 
@@ -46,11 +50,15 @@ export const viewport: Viewport = {
   ],
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // Per-request CSP nonce from proxy.ts. Reading headers() also makes every page dynamic, which a
+  // nonce-based CSP requires (prerendered HTML could not carry a fresh nonce).
+  const nonce = (await headers()).get('x-nonce') ?? undefined
+
   return (
     <html
       lang="en"
@@ -63,6 +71,7 @@ export default function RootLayout({
           defaultTheme="system"
           enableSystem
           disableTransitionOnChange
+          nonce={nonce}
         >
           <AuthProvider>{children}</AuthProvider>
         </ThemeProvider>

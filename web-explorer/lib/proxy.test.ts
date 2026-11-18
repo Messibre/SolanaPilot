@@ -74,3 +74,27 @@ describe("proxy validates the session token, not just the cookie (T-085, F-07)",
     expect(res.status).toBe(307);
   });
 });
+
+describe("security headers come from the proxy (T-090, F-10)", () => {
+  it("every page gets a nonce CSP with no unsafe-inline scripts", async () => {
+    const res = await run("/");
+    const csp = res.headers.get("Content-Security-Policy") ?? "";
+    expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
+    expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("uses a fresh nonce per request", async () => {
+    const a = (await run("/")).headers.get("Content-Security-Policy");
+    const b = (await run("/")).headers.get("Content-Security-Policy");
+    expect(a).not.toBe(b);
+  });
+
+  it("redirects and 401s also carry the security headers", async () => {
+    expect((await run("/profile")).headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect((await run("/api/account/identities")).headers.get("X-Frame-Options")).toBe("DENY");
+  });
+});

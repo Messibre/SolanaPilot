@@ -63,3 +63,15 @@ cd web-explorer && npm run e2e:report                  # open the last HTML repo
 Red-green check of the harness itself: `E2E_DISABLE_MOCK_RPC=1 npm run e2e` must exit non-zero.
 
 Lint note: `e2e/.eslintrc.json` turns off `no-empty-pattern` for E2E files only, because Playwright requires fixtures without dependencies to be written as `async ({}, use) => ...` (it reads the destructuring pattern).
+
+### Offline build
+
+Fonts are local (`next/font/local`), so `next build` needs no network. Check it with the network
+disabled (any of: unplug / airplane mode / a firewall rule for node), then:
+
+```bash
+cd web-explorer && npx next build
+```
+
+The E2E scenario "build is offline-safe: no Google Fonts anywhere in the build output" fails if any
+`.next` file references `fonts.googleapis.com` or `fonts.gstatic.com`.
