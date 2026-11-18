@@ -500,7 +500,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: F-14. Split into `lib/siws/format.ts` (pure: message format/parse, no `db`, no Node `crypto`) and `lib/siws/verify.ts` + `lib/siws/nonce-store.ts` (server-only). Client components import only `format.ts`.
   - Done when: `next build` passes with `server-only` enforcing the boundary; a test proves `format.ts` has no imports of `db`, `crypto`, or `tweetnacl`.
 
-- [ ] **T-085 · Real session guard and edge-safe auth split** `[AUTH]` `[UI]`
+- [x] **T-085 · Real session guard and edge-safe auth split** `[AUTH]` `[UI]`
   - Needs: T-084
   - Scope: `web-explorer/auth.ts`, `web-explorer/auth.config.ts`, `web-explorer/proxy.ts` (replaces `middleware.ts`), `web-explorer/app/profile/page.tsx`, `web-explorer/app/page.tsx`, `web-explorer/components/registry/**`
   - Do: F-07, F-10 (rename part), F-21. Use the Auth.js split-config pattern (edge-safe `auth.config.ts` without Prisma) so the proxy validates the session token, not just cookie presence. `/profile` is dynamic and also checks `auth()` server-side. Show a visible notice on `/?auth_required=true`. Stop querying the DB on every `jwt` call: load provider names at sign-in/link and on explicit refresh only. Migrate `middleware.ts` → `proxy.ts` per the Next 16 docs (verify against the installed version).
