@@ -12,14 +12,23 @@ import { SearchControls, type SortOption } from "./search-controls";
 import { ProgramTable } from "./program-table";
 import { SkeletonGrid, SkeletonStats } from "./skeleton-cards";
 import { EmptyNoPrograms, EmptyNoResults } from "./empty-states";
+import { ErrorState } from "./error-state";
 import { MOCK_PROGRAMS, getRegistryStats, type Program } from "@/lib/mock-data";
-import { fetchRegistryEntries } from "@/lib/solana";
+import { fetchRegistryEntries, RegistryError, type RegistryErrorCode } from "@/lib/solana";
 
-type DataSource = "mock" | "live" | "loading";
+type DataSource = "mock" | "live" | "loading" | "error";
+
+const ERROR_TEXT: Record<RegistryErrorCode, string> = {
+  rpc_unreachable: "RPC unreachable",
+  idl_mismatch: "Registry IDL mismatch",
+  decode_failed: "Registry data could not be decoded",
+};
 
 export function RegistryExplorer() {
-  const [programs, setPrograms] = useState<Program[]>(MOCK_PROGRAMS);
-  const [dataSource, setDataSource] = useState<DataSource>("mock");
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [dataSource, setDataSource] = useState<DataSource>("loading");
+  const [errorCode, setErrorCode] = useState<RegistryErrorCode | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<SortOption>("recent");
 
@@ -27,21 +36,26 @@ export function RegistryExplorer() {
 
   const loadPrograms = useCallback(async () => {
     setDataSource("loading");
+    setErrorCode(null);
+    setSkipped(0);
 
     try {
-      const entries = await fetchRegistryEntries();
-
-      if (entries.length > 0) {
-        setPrograms(entries);
-        setDataSource("live");
-        return;
-      }
-
-      setPrograms(MOCK_PROGRAMS);
-      setDataSource("mock");
+      const result = await fetchRegistryEntries({ bypassCache: true });
+      setPrograms(result.entries);
+      setSkipped(result.skipped);
+      setDataSource("live");
     } catch (err) {
-      setPrograms(MOCK_PROGRAMS);
-      setDataSource("mock");
+      const code: RegistryErrorCode = err instanceof RegistryError ? err.code : "decode_failed";
+      setErrorCode(code);
+      // Demo data is only acceptable when the chain cannot be reached at all.
+      // Decode/IDL errors mean real data exists but is unreadable: show the error, not fake rows.
+      if (code === "rpc_unreachable") {
+        setPrograms(MOCK_PROGRAMS);
+        setDataSource("mock");
+      } else {
+        setPrograms([]);
+        setDataSource("error");
+      }
     }
   }, []);
 
@@ -128,7 +142,7 @@ export function RegistryExplorer() {
       </div>
 
       {/* Explicit Demo Data Mode Banner */}
-      {!isLoading && !isLive && (
+      {dataSource === "mock" && (
         <div
           role="status"
           aria-label="Demo mode banner"
@@ -139,7 +153,7 @@ export function RegistryExplorer() {
               Demo Data Mode
             </span>
             <span>
-              Showing sample registry entries. Connect to Solana devnet or retry live fetch.
+              {errorCode ? `${ERROR_TEXT[errorCode]}. ` : ""}Showing sample registry entries, not real on-chain data.
             </span>
           </div>
           <button
@@ -152,10 +166,22 @@ export function RegistryExplorer() {
         </div>
       )}
 
+      {/* Decode/IDL errors: no demo data, say exactly what happened */}
+      {dataSource === "error" && errorCode && (
+        <ErrorState message={`${ERROR_TEXT[errorCode]}. The registry returned data this explorer cannot read.`} onRetry={() => void loadPrograms()} />
+      )}
+
+      {/* Some accounts could not be decoded: show the good rows and say how many were skipped */}
+      {isLive && skipped > 0 && (
+        <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-foreground">
+          {skipped === 1 ? "1 entry could not be read" : `${skipped} entries could not be read`} (not shown).
+        </div>
+      )}
+
       {/* Stats Bar */}
       {isLoading ? (
         <SkeletonStats />
-      ) : (
+      ) : dataSource === "error" ? null : (
         <StatsBar
           totalPrograms={stats.totalPrograms}
           totalDeployments={stats.totalDeployments}
@@ -164,10 +190,10 @@ export function RegistryExplorer() {
       )}
 
       {/* Empty State (no programs at all) */}
-      {!isLoading && !hasPrograms && <EmptyNoPrograms />}
+      {isLive && !hasPrograms && <EmptyNoPrograms />}
 
       {/* Data state - Show search and programs */}
-      {!isLoading && hasPrograms && (
+      {!isLoading && dataSource !== "error" && hasPrograms && (
         <>
           {/* Search Controls */}
           <SearchControls

@@ -1,192 +1,205 @@
-import {
-  AnchorProvider,
-  Program,
-  type Idl,
-  type Wallet,
-} from "@coral-xyz/anchor";
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import { BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
+import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
-import idl from "./idl.json";
+import idlJson from "./idl.json";
 import type { Program as RegistryProgram } from "./mock-data";
 
-const PROGRAM_ID = new PublicKey("HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa");
+/**
+ * Registry reads (F-03, F-20, F-23).
+ *
+ * - Program ID, account name and discriminator all come from the IDL (no hardcoded names).
+ * - Accounts are decoded one by one with Anchor's coder for the raw IDL; an undecodable account
+ *   is skipped and counted, never allowed to fail the whole list.
+ * - Failures are typed so the UI can tell "RPC unreachable" (demo data allowed) from
+ *   "IDL mismatch" / "decode failed" (demo data NOT allowed: real data exists but is unreadable).
+ */
+
+export type RegistryErrorCode = "rpc_unreachable" | "idl_mismatch" | "decode_failed";
+
+export class RegistryError extends Error {
+  readonly code: RegistryErrorCode;
+
+  constructor(code: RegistryErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message);
+    this.name = "RegistryError";
+    this.code = code;
+    if (options?.cause !== undefined) {
+      (this as { cause?: unknown }).cause = options.cause;
+    }
+  }
+}
+
+export interface RegistryFetchResult {
+  entries: RegistryProgram[];
+  /** Accounts that matched the discriminator but could not be decoded. */
+  skipped: number;
+}
+
+export interface RawProgramAccount {
+  pubkey: PublicKey | string;
+  account: { data: Uint8Array };
+}
+
+/** Minimal RPC surface we need; lets tests inject a recorded/encoded response. */
+export interface ProgramAccountsSource {
+  getProgramAccounts(
+    programId: PublicKey,
+    config: { filters: Array<{ memcmp: { offset: number; bytes: string } }>; commitment: "confirmed" },
+  ): Promise<ReadonlyArray<RawProgramAccount>>;
+}
+
 const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
 const CACHE_TTL_MS = 30_000;
 
-const cache: {
-  data: RegistryProgram[] | null;
-  expiresAt: number;
-} = {
-  data: null,
-  expiresAt: 0,
-};
-
-function getRpcUrl() {
-  return (
-    process.env.SOLANA_RPC_URL ||
-    process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
-    DEFAULT_RPC_URL
-  );
+interface RegistryIdlInfo {
+  idl: Idl;
+  programId: PublicKey;
+  accountName: string;
+  discriminator: Uint8Array;
 }
 
-function createReadOnlyWallet(): Wallet {
-  const keypair = Keypair.generate();
+const REQUIRED_FIELDS = [
+  "program_id",
+  "program_name",
+  "description",
+  "instruction_count",
+  "creator",
+  "registered_at",
+  "last_updated",
+  "generator_version",
+  "deployment_count",
+] as const;
 
-  return {
-    payer: keypair,
-    publicKey: keypair.publicKey,
-    signTransaction: async () => {
-      throw new Error("Read-only wallet cannot sign transactions.");
-    },
-    signAllTransactions: async () => {
-      throw new Error("Read-only wallet cannot sign transactions.");
-    },
-  };
-}
-
-function getConnection() {
-  return new Connection(getRpcUrl(), "confirmed");
-}
-
-function getProvider() {
-  const connection = getConnection();
-  return new AnchorProvider(connection, createReadOnlyWallet(), {
-    commitment: "confirmed",
+/** Reads program id, the registry account name and its discriminator from an IDL. */
+export function registryIdlInfo(idl: Idl = idlJson as Idl): RegistryIdlInfo {
+  const account = idl.accounts?.find((a) => {
+    const def = idl.types?.find((t) => t.name === a.name);
+    if (!def || def.type.kind !== "struct" || !Array.isArray(def.type.fields)) return false;
+    const names = new Set(
+      (def.type.fields as Array<{ name?: string }>).map((f) => (typeof f === "object" ? f.name : undefined)),
+    );
+    return REQUIRED_FIELDS.every((f) => names.has(f));
   });
-}
-
-async function accountDiscriminator(accountName: string): Promise<Uint8Array> {
-  const preimage = `account:${accountName}`;
-  const encoded = new TextEncoder().encode(preimage);
-  const digest = await crypto.subtle.digest("SHA-256", encoded);
-  return new Uint8Array(digest).slice(0, 8);
+  if (!account) {
+    throw new RegistryError("idl_mismatch", "The registry IDL has no account with the expected program-entry fields.");
+  }
+  let programId: PublicKey;
+  try {
+    programId = new PublicKey(idl.address);
+  } catch (cause) {
+    throw new RegistryError("idl_mismatch", "The registry IDL has no valid program address.", { cause });
+  }
+  return { idl, programId, accountName: account.name, discriminator: Uint8Array.from(account.discriminator) };
 }
 
 function toNumber(value: unknown): number {
   if (typeof value === "number") return value;
   if (typeof value === "bigint") return Number(value);
-
-  if (value && typeof value === "object") {
-    const maybeBn = value as {
-      toNumber?: () => number;
-      toString?: () => string;
-    };
-
-    if (typeof maybeBn.toNumber === "function") {
-      return maybeBn.toNumber();
-    }
-
-    if (typeof maybeBn.toString === "function") {
-      const parsed = Number(maybeBn.toString());
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
+  if (value && typeof value === "object" && "toString" in value) {
+    const parsed = Number(String(value));
+    if (Number.isFinite(parsed)) return parsed;
   }
-
-  return 0;
+  throw new Error("not a number");
 }
 
 function toIsoFromUnixSeconds(value: unknown): string {
-  const seconds = toNumber(value);
-  return new Date(seconds * 1000).toISOString();
+  return new Date(toNumber(value) * 1000).toISOString();
 }
 
-function mapError(error: unknown): Error {
-  const message = error instanceof Error ? error.message : String(error);
-  const lower = message.toLowerCase();
-
-  if (
-    lower.includes("failed to fetch") ||
-    lower.includes("network") ||
-    lower.includes("fetch")
-  ) {
-    return new Error(
-      "Unable to reach Solana devnet. Check your internet connection.",
-    );
+function asBase58(value: unknown): string {
+  if (value instanceof PublicKey) return value.toBase58();
+  if (value && typeof value === "object" && "toBase58" in value && typeof value.toBase58 === "function") {
+    return String(value.toBase58());
   }
-
-  if (
-    lower.includes("could not find") ||
-    lower.includes("account does not exist") ||
-    lower.includes("program")
-  ) {
-    return new Error(
-      "Registry program not found on devnet. The program may need redeployment.",
-    );
-  }
-
-  if (
-    lower.includes("decode") ||
-    lower.includes("borsh") ||
-    lower.includes("idl")
-  ) {
-    return new Error(
-      "Data format error. The on-chain data might be corrupted.",
-    );
-  }
-
-  return new Error(
-    "Unable to reach Solana devnet. Check your internet connection.",
-  );
+  throw new Error("not a public key");
 }
 
-export async function fetchRegistryEntries(): Promise<RegistryProgram[]> {
+function asString(value: unknown): string {
+  if (typeof value !== "string") throw new Error("not a string");
+  return value;
+}
+
+/**
+ * Decodes raw registry accounts. Each account is decoded on its own; failures are counted in
+ * `skipped`. Throws `decode_failed` only when there were accounts and none could be decoded.
+ */
+export function decodeRegistryAccounts(
+  accounts: ReadonlyArray<RawProgramAccount>,
+  info: RegistryIdlInfo = registryIdlInfo(),
+): RegistryFetchResult {
+  const coder = new BorshAccountsCoder(info.idl);
+  const entries: RegistryProgram[] = [];
+  let skipped = 0;
+
+  for (const { pubkey, account } of accounts) {
+    try {
+      const d = coder.decode<Record<string, unknown>>(info.accountName, Buffer.from(account.data));
+      entries.push({
+        programId: asBase58(d.program_id),
+        programName: asString(d.program_name),
+        description: asString(d.description),
+        instructionCount: toNumber(d.instruction_count),
+        deploymentCount: toNumber(d.deployment_count),
+        creator: asBase58(d.creator),
+        registeredAt: toIsoFromUnixSeconds(d.registered_at),
+        version: asString(d.generator_version),
+        registryPda: typeof pubkey === "string" ? pubkey : pubkey.toBase58(),
+        category: "",
+        lastDeployed: toIsoFromUnixSeconds(d.last_updated),
+      });
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  if (accounts.length > 0 && entries.length === 0) {
+    throw new RegistryError(
+      "decode_failed",
+      `None of the ${accounts.length} registry account(s) could be decoded with the bundled IDL.`,
+    );
+  }
+
+  entries.sort((a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime());
+  return { entries, skipped };
+}
+
+function getRpcUrl(): string {
+  return process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || DEFAULT_RPC_URL;
+}
+
+const cache: { data: RegistryFetchResult | null; expiresAt: number } = { data: null, expiresAt: 0 };
+
+/** Clears the in-process cache (tests and explicit refresh). */
+export function clearRegistryCache(): void {
+  cache.data = null;
+  cache.expiresAt = 0;
+}
+
+export async function fetchRegistryEntries(
+  options: { source?: ProgramAccountsSource; bypassCache?: boolean } = {},
+): Promise<RegistryFetchResult> {
   const now = Date.now();
-  if (cache.data && cache.expiresAt > now) {
+  if (!options.bypassCache && !options.source && cache.data && cache.expiresAt > now) {
     return cache.data;
   }
 
-  try {
-    const connection = getConnection();
-    const program = new Program(idl as Idl, getProvider());
-    const discriminator = await accountDiscriminator("ProgramEntry");
+  const info = registryIdlInfo();
+  const source: ProgramAccountsSource = options.source ?? new Connection(getRpcUrl(), "confirmed");
 
-    const accounts = await connection.getProgramAccounts(program.programId, {
-      filters: [{ memcmp: { offset: 0, bytes: bs58.encode(discriminator) } }],
+  let accounts: ReadonlyArray<RawProgramAccount>;
+  try {
+    accounts = await source.getProgramAccounts(info.programId, {
+      filters: [{ memcmp: { offset: 0, bytes: bs58.encode(info.discriminator) } }],
       commitment: "confirmed",
     });
-
-    const entries = accounts
-      .map(({ pubkey, account }) => {
-        const decoded = program.coder.accounts.decode(
-          "ProgramEntry",
-          account.data,
-        ) as {
-          programId: PublicKey;
-          programName: string;
-          description: string;
-          instructionCount: number;
-          deploymentCount: unknown;
-          creator: PublicKey;
-          registeredAt: unknown;
-          generatorVersion: string;
-          lastUpdated: unknown;
-        };
-
-        return {
-          programId: decoded.programId.toBase58(),
-          programName: decoded.programName,
-          description: decoded.description,
-          instructionCount: toNumber(decoded.instructionCount),
-          deploymentCount: toNumber(decoded.deploymentCount),
-          creator: decoded.creator.toBase58(),
-          registeredAt: toIsoFromUnixSeconds(decoded.registeredAt),
-          version: decoded.generatorVersion,
-          registryPda: pubkey.toBase58(),
-          category: "General",
-          lastDeployed: toIsoFromUnixSeconds(decoded.lastUpdated),
-        } satisfies RegistryProgram;
-      })
-      .sort(
-        (a, b) =>
-          new Date(b.registeredAt).getTime() -
-          new Date(a.registeredAt).getTime(),
-      );
-
-    cache.data = entries;
-    cache.expiresAt = now + CACHE_TTL_MS;
-
-    return entries;
-  } catch (error) {
-    throw mapError(error);
+  } catch (cause) {
+    throw new RegistryError("rpc_unreachable", "The Solana RPC endpoint could not be reached.", { cause });
   }
+
+  const result = decodeRegistryAccounts(accounts, info);
+  if (!options.source) {
+    cache.data = result;
+    cache.expiresAt = now + CACHE_TTL_MS;
+  }
+  return result;
 }

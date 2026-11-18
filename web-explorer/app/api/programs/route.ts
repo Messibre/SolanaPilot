@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     let allPrograms = serverRegistryCache.get("all_programs");
 
     if (!allPrograms) {
-      const fetched = await fetchRegistryEntries();
+      const fetched = (await fetchRegistryEntries()).entries;
       allPrograms = fetched.map(
         (p): ProgramRecord => ({
           programId: p.programId,
