@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { formatSiwsMessage, type SiwsMessageData } from "@/lib/siws";
+import { formatSiwsMessage, type SiwsMessageData } from "@/lib/siws/format";
 
 export interface WalletProviderOption {
   name: string;
