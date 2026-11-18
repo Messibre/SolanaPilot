@@ -3,6 +3,8 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { linkIdentity, prismaAccountLinkDb } from "@/lib/accounts";
 import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
+import { siwsExpectations } from "@/lib/env";
+import { accountRateLimiter, enforceRateLimit } from "@/lib/http";
 
 const linkSolanaSchema = z.object({
   provider: z.literal("solana"),
@@ -11,6 +13,9 @@ const linkSolanaSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const limited = await enforceRateLimit(request, accountRateLimiter);
+  if (limited) return limited;
+
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) {
@@ -34,15 +39,14 @@ export async function POST(request: Request) {
 
   const { message, signature } = parsed.data;
 
-  // Re-prove ownership: verify SIWS signature and domain
-  const host = request.headers.get("host") ?? "localhost:3000";
-  const origin = request.headers.get("origin") ?? `http://${host}`;
+  // Re-prove ownership. Domain/URI come from AUTH_URL, never from request headers (F-08).
+  const expected = siwsExpectations();
 
   const verifyResult = await verifySiwsMessage({
     message,
     signature,
-    expectedDomain: host,
-    expectedUri: origin,
+    expectedDomain: expected.domain,
+    expectedUri: expected.uri,
     nonceStore: defaultNonceStore,
   });
 

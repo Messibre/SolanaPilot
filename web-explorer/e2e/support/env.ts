@@ -65,6 +65,8 @@ export function appEnv(): Record<string, string> {
     AUTH_SECRET: "e2e-only-auth-secret-not-for-production-0123456789",
     AUTH_URL: APP_URL,
     AUTH_TRUST_HOST: "true",
+    // Lets scenarios use distinct client IPs (x-forwarded-for) so rate-limit state never leaks between them.
+    TRUST_PROXY: "1",
     AUTH_GITHUB_ID: "e2e-github-client-id",
     AUTH_GITHUB_SECRET: "e2e-github-client-secret",
     SOLANA_RPC_URL: RPC_URL,

@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { authConfig } from "./auth.config";
 import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
+import { siwsExpectations } from "@/lib/env";
 
 export interface AuthDatabase {
   findIdentity(
@@ -147,7 +148,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         message: { label: "Message", type: "text" },
         signature: { label: "Signature", type: "text" },
       },
-      async authorize(credentials, req) {
+      async authorize(credentials) {
         if (!credentials?.message || !credentials?.signature) {
           return null;
         }
@@ -155,14 +156,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const message = String(credentials.message);
         const signature = String(credentials.signature);
 
-        const host = req.headers.get("host") ?? "localhost:3000";
-        const origin = req.headers.get("origin") ?? `http://${host}`;
+        // Expected domain/URI come from the configured AUTH_URL, never from request headers (F-08).
+        const expected = siwsExpectations();
 
         const verification = await verifySiwsMessage({
           message,
           signature,
-          expectedDomain: host,
-          expectedUri: origin,
+          expectedDomain: expected.domain,
+          expectedUri: expected.uri,
           nonceStore: defaultNonceStore,
         });
 

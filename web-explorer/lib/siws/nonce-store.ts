@@ -11,7 +11,8 @@ export interface NonceStore {
 }
 
 /**
- * In-memory atomic NonceStore implementation for tests and offline dev.
+ * In-memory atomic NonceStore. TESTS ONLY: production never falls back to it (F-09), because
+ * verification always uses the database store and an in-memory nonce could never verify.
  */
 export class InMemoryNonceStore implements NonceStore {
   private nonces = new Map<
@@ -59,10 +60,22 @@ export class InMemoryNonceStore implements NonceStore {
 /**
  * Production NonceStore using Prisma and atomic PostgreSQL UPDATE query.
  */
+export const NONCE_PURGE_BATCH = 100;
+
 export class PrismaNonceStore implements NonceStore {
+  /**
+   * Deletes up to NONCE_PURGE_BATCH nonces that expired more than an hour ago (bounded, so a
+   * backlog never makes one request slow). Runs opportunistically on every nonce creation.
+   */
+  async purgeExpired(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - 60 * 60 * 1000);
+    return db.$executeRaw`DELETE FROM "wallet_nonces" WHERE "id" IN (SELECT "id" FROM "wallet_nonces" WHERE "expiresAt" < ${cutoff} LIMIT ${NONCE_PURGE_BATCH})`;
+  }
+
   async createNonce(ttlMs = 5 * 60 * 1000): Promise<{ nonce: string; expiresAt: Date }> {
     const nonce = crypto.randomBytes(16).toString("hex");
     const expiresAt = new Date(Date.now() + ttlMs);
+    await this.purgeExpired();
 
     await db.walletNonce.create({
       data: {

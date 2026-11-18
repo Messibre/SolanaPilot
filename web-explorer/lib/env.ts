@@ -13,11 +13,11 @@ export const serverEnvSchema = z.object({
   AUTH_GITHUB_SECRET: z.string().min(1, "AUTH_GITHUB_SECRET is required"),
   AUTH_URL: z.string().url("AUTH_URL must be a valid URL").optional(),
   SOLANA_RPC_URL: z.string().url("SOLANA_RPC_URL must be a valid URL").default("https://api.devnet.solana.com"),
+  TRUST_PROXY: z.enum(["0", "1"]).default("0"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 
 export const clientEnvSchema = z.object({
-  NEXT_PUBLIC_SOLANA_RPC_URL: z.string().url("NEXT_PUBLIC_SOLANA_RPC_URL must be a valid URL").default("https://api.devnet.solana.com"),
   NEXT_PUBLIC_SOLANA_NETWORK: z.enum(["devnet", "localnet", "testnet"]).default("devnet"),
 });
 
@@ -76,4 +76,28 @@ export function getEnv(rawEnv: Record<string, string | undefined> = process.env)
   const server = validateServerEnv(rawEnv);
   const client = validateClientEnv(rawEnv);
   return { ...server, ...client };
+}
+
+/**
+ * Where SIWS messages must point (F-08). Comes from the configured AUTH_URL, never from request
+ * headers. In production AUTH_URL is required; in development it defaults to http://localhost:3000.
+ */
+export function siwsExpectations(rawEnv: Record<string, string | undefined> = process.env): {
+  domain: string;
+  uri: string;
+} {
+  const configured = rawEnv.AUTH_URL;
+  if (!configured) {
+    if (rawEnv.NODE_ENV === "production") {
+      throw new Error("AUTH_URL must be set in production (it defines the sign-in domain).");
+    }
+    return { domain: "localhost:3000", uri: "http://localhost:3000" };
+  }
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error("AUTH_URL must be a valid URL.");
+  }
+  return { domain: url.host, uri: url.origin };
 }

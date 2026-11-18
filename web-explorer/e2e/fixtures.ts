@@ -245,6 +245,14 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
   walletSeedByte: [SEED.wallets.A.seedByte, { option: true }],
 
+  // Each scenario gets its own client IP (TRUST_PROXY=1 in the E2E env) so per-IP rate limits never
+  // carry over from one scenario to the next.
+  extraHTTPHeaders: async ({}, use, testInfo) => {
+    let h = 0;
+    for (const ch of testInfo.testId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    await use({ "x-forwarded-for": `10.${(h >>> 16) & 255}.${(h >>> 8) & 255}.${h & 255}` });
+  },
+
   fakeWallet: async ({ page, walletSeedByte }, use) => {
     await installWallet(page, walletSeedByte);
     const address = walletAddress(walletSeedByte);
