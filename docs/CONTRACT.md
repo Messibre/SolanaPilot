@@ -141,3 +141,17 @@ Closes an existing registry entry and reclaims all deposited rent.
 | `6007` | `Overflow` | Overflow in deployment counter |
 | `6008` | `Unauthorized` | Unauthorized: only the creator can perform this action |
 
+## After any program change (checklist)
+
+The program, its IDL and the clients must move together. `npm run verify` (root) runs
+`npm run check:idl-sync`, which fails if they drift.
+
+1. `anchor build` and copy `target/idl/solanapilot_registry.json` to **both**
+   `idl/solanapilot_registry.json` (canonical) and `web-explorer/lib/idl.json` (explorer copy).
+2. If the program ID changed: update `declare_id!` in `programs/registry/src/lib.rs`, `Anchor.toml`,
+   and add a row to `docs/deployments.md` after deploying.
+3. Run `npm run check:idl-sync` — it checks the two IDL copies are identical, the IDL `address`
+   equals `declare_id!` and the latest `docs/deployments.md` row, and every account / instruction /
+   event discriminator equals `sha256("<account|global|event>:<name>")[0..8]`.
+4. `anchor test`, then `cd web-explorer && npm run e2e` (the mock RPC encodes accounts with the
+   explorer's IDL, so a layout change shows up there).

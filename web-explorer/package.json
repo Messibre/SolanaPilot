@@ -13,7 +13,8 @@
     "e2e": "playwright test",
     "e2e:report": "playwright show-report",
     "db:deploy": "prisma migrate deploy",
-    "db:status": "prisma migrate status"
+    "db:status": "prisma migrate status",
+    "check:idl-sync": "node ../scripts/check-idl-sync.mjs"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.31.1",
