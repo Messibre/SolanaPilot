@@ -9,6 +9,7 @@ import { HistoryStore } from "./history";
 import { buildChatHtml } from "./html";
 import {
   safeParseIncomingWebviewMessage,
+  type ProviderId,
   type WebviewOutgoingMessage,
 } from "./protocol";
 
@@ -17,6 +18,9 @@ export class ChatPanel {
   private readonly history: HistoryStore;
   private readonly previewManager = new PreviewManager();
   private static instance: ChatPanel | undefined;
+  /** Incremented per run and on cancel: results of a cancelled run are dropped, not shown. */
+  private runToken = 0;
+  private runInFlight = false;
 
   private constructor(private readonly context: vscode.ExtensionContext) {
     this.history = new HistoryStore(() => {
@@ -92,34 +96,51 @@ export class ChatPanel {
         const message = parseResult.data;
         const sendMessage = (msg: WebviewOutgoingMessage) =>
           this.sendToWebview(msg);
+        const runMessenger = () => {
+          const token = ++this.runToken;
+          this.runInFlight = true;
+          let failed = false;
+          const send = (msg: WebviewOutgoingMessage) => {
+            if (token !== this.runToken) return; // run was cancelled: drop late results
+            if (msg.type === "error") failed = true;
+            this.sendToWebview(msg);
+          };
+          const finish = () => {
+            if (token !== this.runToken) return;
+            this.runInFlight = false;
+            this.sendToWebview({ type: "runEnded", outcome: failed ? "failed" : "done" });
+          };
+          return { send, finish };
+        };
         const buildContext = () => this.buildChatContext();
         const createNonce = () => this.createNonce();
 
         switch (message.type) {
+          case "ready":
+            this.sendSettings();
+            break;
+          case "setProvider":
+            await this.setProvider(message.provider, message.model);
+            break;
+          case "cancelRun":
+            this.cancelRun();
+            break;
           case "ask":
+          case "rerun": {
+            const run = runMessenger();
             await handleChatMessage(
               message.text,
               message.mode,
-              true,
+              message.type === "ask",
               this.history,
               this.previewManager,
               buildContext,
               createNonce,
-              sendMessage,
+              run.send,
             );
+            run.finish();
             break;
-          case "rerun":
-            await handleChatMessage(
-              message.text,
-              message.mode,
-              false,
-              this.history,
-              this.previewManager,
-              buildContext,
-              createNonce,
-              sendMessage,
-            );
-            break;
+          }
           case "showDraft":
             await handleShowDraft(
               message.text,
@@ -173,6 +194,35 @@ export class ChatPanel {
     }
 
     return `## Recent Conversation:\n${historyString}\n\n## Workspace Context:\n${workspaceContext}`;
+  }
+
+  private sendSettings(): void {
+    const config = vscode.workspace.getConfiguration("solanaPilot");
+    this.sendToWebview({
+      type: "settings",
+      provider: config.get<ProviderId>("provider", "gemini"),
+      model: config.get<string>("model", ""),
+    });
+  }
+
+  /** The provider/model dropdowns write the real solanaPilot.* settings (user scope). */
+  private async setProvider(provider: ProviderId, model: string): Promise<void> {
+    const config = vscode.workspace.getConfiguration("solanaPilot");
+    await config.update("provider", provider, vscode.ConfigurationTarget.Global);
+    await config.update("model", model, vscode.ConfigurationTarget.Global);
+    this.sendSettings();
+  }
+
+  /**
+   * Cancels the current run from the user's point of view: a pending file preview is cancelled and any
+   * later result of the in-flight AI call is discarded (the provider request itself is not aborted).
+   */
+  private cancelRun(): void {
+    if (!this.runInFlight) return;
+    this.runToken++;
+    this.runInFlight = false;
+    this.previewManager.cancelPending();
+    this.sendToWebview({ type: "runEnded", outcome: "cancelled", text: "Run cancelled." });
   }
 
   private sendToWebview(message: WebviewOutgoingMessage): void {

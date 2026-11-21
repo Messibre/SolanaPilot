@@ -119,3 +119,21 @@ describe("chat/protocol - IncomingWebviewMessageSchema", () => {
   });
 });
 
+describe("chat/protocol - T-093 messages", () => {
+  it("accepts ready, cancelRun and setProvider with a real provider id", () => {
+    expect(safeParseIncomingWebviewMessage({ type: "ready" }).success).toBe(true);
+    expect(safeParseIncomingWebviewMessage({ type: "cancelRun" }).success).toBe(true);
+    expect(
+      safeParseIncomingWebviewMessage({ type: "setProvider", provider: "anthropic", model: "claude-sonnet" }).success,
+    ).toBe(true);
+  });
+
+  it("rejects provider ids that the solanaPilot.provider setting does not allow", () => {
+    expect(safeParseIncomingWebviewMessage({ type: "setProvider", provider: "deepseek", model: "x" }).success).toBe(false);
+    expect(safeParseIncomingWebviewMessage({ type: "setProvider", provider: "openai", model: "x" }).success).toBe(false);
+  });
+
+  it("rejects an insertCode echo without code (the old webview did this after every insert)", () => {
+    expect(safeParseIncomingWebviewMessage({ type: "insertCode" }).success).toBe(false);
+  });
+});

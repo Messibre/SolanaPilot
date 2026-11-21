@@ -675,3 +675,48 @@ pre.code-content {
 .btn-secondary:hover {
   background-color: var(--border);
 }
+
+/* T-093: status line, error details, findings and receipt rows */
+.status-line {
+  margin: 0;
+  padding: 4px 16px;
+  min-height: 1.4em;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.error-body {
+  flex: 1;
+  min-width: 0;
+}
+.error-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.error-details pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow: auto;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+}
+.finding {
+  padding: 4px 0;
+  font-size: 12px;
+}
+.finding-high {
+  color: var(--sp-danger);
+}
+.receipt-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.receipt-label {
+  color: var(--text-muted);
+}
+.receipt-value {
+  word-break: break-all;
+}

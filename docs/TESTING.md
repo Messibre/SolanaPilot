@@ -75,3 +75,23 @@ cd web-explorer && npx next build
 
 The E2E scenario "build is offline-safe: no Google Fonts anywhere in the build output" fails if any
 `.next` file references `fonts.googleapis.com` or `fonts.gstatic.com`.
+
+## Chat webview E2E (root)
+
+```bash
+npm run e2e:webview
+```
+
+`e2e-webview/` renders the real HTML from `src/chat/html.ts` with the real `media/chat.js` and
+`media/chat.css` (served by a tiny local server; `cspSource` = that origin) in Chromium.
+`acquireVsCodeApi` is stubbed (posted messages are recorded) and extension messages are replayed
+with `window.postMessage`. Every scenario runs in a VS Code dark and light theme (body class +
+`--vscode-*` variables) and fails on any CSP violation, page error or console error.
+
+Scenarios: load + settings handshake, send/answer, a full agent-run replay (plan → generate → build
+error → fix → test → review → confirm deploy → done), cancel, error details + budget exhausted,
+provider/model switch, Insert acknowledgement (no echo), and untrusted messages (unknown type,
+oversize text, malformed preview, HTML in text). Screenshots: `docs/release/screens/webview-*.png`.
+
+Note: the extension's Agent mode does not emit pipeline events yet (see taskslist P-001), so the
+pipeline panel is hidden in real use until it does; the replay proves the webview side.

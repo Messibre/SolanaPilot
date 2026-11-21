@@ -14,6 +14,16 @@ export class PreviewManager {
   private pending: PendingWorkspacePreview | undefined;
   private pendingError: string | undefined;
 
+  /** Cancels a preview that is waiting for the user's choice (used by "Cancel run"). */
+  public cancelPending(): boolean {
+    const pending = this.pending;
+    if (!pending) return false;
+    this.pending = undefined;
+    this.pendingError = undefined;
+    pending.resolve(false);
+    return true;
+  }
+
   public getPendingError(): string | undefined {
     const err = this.pendingError;
     this.pendingError = undefined;
