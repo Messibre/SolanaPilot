@@ -235,3 +235,4 @@ Failure signatures so far:
 | AUDIT | Phase 8 checkpoint (T-085..T-089) | 61955ba | 2026-11-19 02:35 | root verify PASS (354), web verify PASS (90), secrets PASS, git log --stat ok | 1 | PASS: no task reopened | clean .next rebuild: 41/41 |
 | HANDOFF | Snapshot after 10 Phase 8 tasks | 61955ba | 2026-11-19 02:40 | — | 1 | docs/agent/handoff.md rewritten | n/a |
 | T-090 | Build gates and headers | 33b1785 | 2026-11-19 03:20 | web verify PASS (93 tests), next build type-check 0 errors | 1 | DONE: no ignoreBuildErrors, proxy-only headers + nonce CSP, local OFL fonts, anchor 0.31 | security-headers.spec 6/6 (CSP+no violations on 5 pages, offline-safe build); total 47/47 |
+| T-095 | Contract/IDL parity check | 19ac605 | 2026-11-21 | root verify PASS (354 tests, idl-sync OK) | 1 | DONE: check:idl-sync in verify (copies, declare_id, deployments, discriminators); fixed corrupted event discriminator in web IDL; red-green x3 | n/a (untagged) |

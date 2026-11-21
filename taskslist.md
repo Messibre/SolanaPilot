@@ -560,7 +560,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: add `@vscode/test-electron`. A smoke test launches a real VS Code, activates the extension, asserts every contributed command exists and `SolanaPilot: Show Logs` and `Test Connection` (mock provider) run without throwing, and that deactivation leaves no open handles. If the VS Code download or a display is unavailable, write a blocker with the exact error (do not skip silently).
   - Done when: smoke test passes locally, or is documented as blocked with a manual checklist added to `setup.md` section 8.
 
-- [ ] **T-095 · Contract/IDL parity check**
+- [x] **T-095 · Contract/IDL parity check**
   - Needs: T-082
   - Scope: `scripts/check-idl-sync.mjs`, `package.json`, `web-explorer/package.json`, `docs/CONTRACT.md`
   - Do: `check:idl-sync` fails if `idl/solanapilot_registry.json` and `web-explorer/lib/idl.json` differ, or if the IDL `address` differs from `declare_id!` in `lib.rs` or from `docs/deployments.md`. Add it to root `verify`. Document the "after any program change" checklist in `docs/CONTRACT.md`.
