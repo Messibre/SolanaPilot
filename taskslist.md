@@ -548,7 +548,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: add `@axe-core/playwright`. Scenarios: 390×844 mobile (no horizontal scroll, readable list, 44px touch targets for primary actions), 1280 desktop, dark and light, RPC `down` / `corrupt` / `slow` (loading state visible, then data), empty search, keyboard-only navigation of the whole header, `prefers-reduced-motion`. Axe must report zero serious or critical violations on `/`, `/programs`, `/activity`, `/profile` (signed in), `/nope`. Save screenshots (dark/light × desktop/mobile) of each page to `docs/release/screens/`.
   - Done when: all scenarios pass; screenshots exist and are listed in the commit body for the human to review.
 
-- [ ] **T-093 · Chat webview in a real browser** `[UI]`
+- [x] **T-093 · Chat webview in a real browser** `[UI]`
   - Needs: T-092
   - Scope: `src/chat/**`, `media/**`, `e2e-webview/**`, `package.json`, `package-lock.json`, `docs/TESTING.md`
   - Do: add `@playwright/test` at the root. Render the real HTML produced by the webview builder in Chromium with a stubbed `acquireVsCodeApi` and a scripted message feed that replays pipeline events (plan → generate → build error → fix → test → review → confirm deploy → done, plus an error and a budget-exhausted run). Drive it with clicks and typing: send a message, approve a plan, cancel a run, switch provider/model, open the error details. Run in a VS Code light theme and dark theme by setting the `--vscode-*` variables. Check the CSP has no violations and no inline scripts run.
