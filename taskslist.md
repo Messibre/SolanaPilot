@@ -554,7 +554,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: add `@playwright/test` at the root. Render the real HTML produced by the webview builder in Chromium with a stubbed `acquireVsCodeApi` and a scripted message feed that replays pipeline events (plan → generate → build error → fix → test → review → confirm deploy → done, plus an error and a budget-exhausted run). Drive it with clicks and typing: send a message, approve a plan, cancel a run, switch provider/model, open the error details. Run in a VS Code light theme and dark theme by setting the `--vscode-*` variables. Check the CSP has no violations and no inline scripts run.
   - Done when: scenarios pass in both themes; screenshots saved to `docs/release/screens/webview-*.png`; a test proves an untrusted message from the extension (unknown type, oversize text) is ignored without breaking the UI.
 
-- [ ] **T-094 · Extension host smoke test** `[HUMAN-ENV]`
+- [x] **T-094 · Extension host smoke test** `[HUMAN-ENV]`
   - Needs: T-093
   - Scope: `src/test-host/**`, `package.json`, `package-lock.json`, `docs/TESTING.md`
   - Do: add `@vscode/test-electron`. A smoke test launches a real VS Code, activates the extension, asserts every contributed command exists and `SolanaPilot: Show Logs` and `Test Connection` (mock provider) run without throwing, and that deactivation leaves no open handles. If the VS Code download or a display is unavailable, write a blocker with the exact error (do not skip silently).
