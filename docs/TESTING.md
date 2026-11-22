@@ -95,3 +95,25 @@ oversize text, malformed preview, HTML in text). Screenshots: `docs/release/scre
 
 Note: the extension's Agent mode does not emit pipeline events yet (see taskslist P-001), so the
 pipeline panel is hidden in real use until it does; the replay proves the webview side.
+
+## Extension host smoke test (root)
+
+```bash
+npm run test:host
+```
+
+Bundles the extension and `src/test-host/suite.ts`, then `@vscode/test-electron` starts a real VS Code
+with the extension in development mode (isolated `--user-data-dir` / `--extensions-dir`, other
+extensions disabled, settings pre-seeded with `solanaPilot.provider: "mock"`). The suite fails unless:
+the extension activates; every command contributed in `package.json` is registered; "Show Logs" and
+"Test Connection" (mock) run without throwing; and after `deactivate()` no extra child processes or
+sockets remain.
+
+The first run downloads VS Code (~150 MB). To use an installed VS Code instead (e.g. when the download
+times out), point at its executable:
+
+```bash
+VSCODE_EXECUTABLE_PATH="$LOCALAPPDATA/Programs/Microsoft VS Code/Code.exe" npm run test:host
+```
+
+A display is required; on a headless Linux box run it under `xvfb-run -a`.

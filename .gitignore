@@ -66,3 +66,6 @@ thumbs.db
 TESTING.md
 SETUP_COMPLETE.md
 API_SETUP.md
+
+# Playwright output (webview E2E)
+test-results/
