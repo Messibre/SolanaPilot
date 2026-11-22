@@ -536,13 +536,13 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: F-10, F-11. Remove `ignoreBuildErrors` and fix the resulting type errors. One source of security headers. Real CSP with a per-request nonce (`default-src 'self'`; scripts only self + nonce; `connect-src 'self'`; `frame-ancestors 'none'`; allow only what the app needs, listed in `docs/SECURITY.md`). Replace `next/font/google` with `next/font/local` using font files committed under `public/fonts` (pick a sans and a mono with permissive licenses and record the licenses in `docs/DESIGN.md`) so builds work offline. Align `@coral-xyz/anchor` (or its renamed successor) with the program's Anchor version; if the TS package name changed in this Anchor version, verify on npm before changing.
   - Done when: `next build` runs type validation with zero errors; offline build works (documented command with network disabled, or a test that fails on any request to `fonts.googleapis.com`); E2E asserts the CSP header is present, scripts still run, and the browser console has zero CSP violations on every page.
 
-- [ ] **T-091 · UI polish fixes** `[UI]`
+- [x] **T-091 · UI polish fixes** `[UI]`
   - Needs: T-090
   - Scope: `web-explorer/app/globals.css`, `web-explorer/styles/**`, `web-explorer/components/**`, `web-explorer/app/layout.tsx`, `web-explorer/app/not-found.tsx`, `web-explorer/lib/mock-data.ts`
   - Do: F-15 to F-19. Style `.skip-link` (hidden until focused). Fix "vv". Add `<main>` to the 404 page. Load analytics only when running on Vercel or when an explicit env flag is set. Site URL and publisher in metadata come from env (`NEXT_PUBLIC_SITE_URL`), with no placeholder values.
   - Done when: E2E: skip link is not visible until Tab is pressed, then visible and working; version text never starts with "vv"; 404 has a `main` landmark; no console errors on any page when not on Vercel; metadata contains no `solanapilot-dev`.
 
-- [ ] **T-092 · Responsive, states and accessibility E2E** `[UI]`
+- [x] **T-092 · Responsive, states and accessibility E2E** `[UI]`
   - Needs: T-091
   - Scope: `web-explorer/e2e/**`, `web-explorer/package.json`, components only for fixes the tests reveal
   - Do: add `@axe-core/playwright`. Scenarios: 390×844 mobile (no horizontal scroll, readable list, 44px touch targets for primary actions), 1280 desktop, dark and light, RPC `down` / `corrupt` / `slow` (loading state visible, then data), empty search, keyboard-only navigation of the whole header, `prefers-reduced-motion`. Axe must report zero serious or critical violations on `/`, `/programs`, `/activity`, `/profile` (signed in), `/nope`. Save screenshots (dark/light × desktop/mobile) of each page to `docs/release/screens/`.
