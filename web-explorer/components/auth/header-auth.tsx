@@ -18,7 +18,7 @@ export function SignInButton({ label = "Sign in", className }: { label?: string;
       onClick={openSignIn}
       className={
         className ??
-        "inline-flex h-9 items-center justify-center rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+        "inline-flex h-11 md:h-9 items-center justify-center rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
       }
     >
       {label}
@@ -44,7 +44,7 @@ export function HeaderAuth() {
   }, [menuOpen]);
 
   if (status === "loading") {
-    return <div className="h-9 w-20 rounded-md bg-surface-2" aria-hidden="true" />;
+    return <div className="h-11 md:h-9 w-20 rounded-md bg-surface-2" aria-hidden="true" />;
   }
   if (status !== "authenticated" || !session?.user?.id) {
     return <SignInButton />;
@@ -67,7 +67,7 @@ export function HeaderAuth() {
         aria-expanded={menuOpen}
         aria-label={`Account menu: ${display}`}
         onClick={() => setMenuOpen((v) => !v)}
-        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 font-mono text-xs font-medium text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="inline-flex h-11 md:h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 font-mono text-xs font-medium text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         {display}
         <ChevronDown className="size-3.5" aria-hidden="true" />

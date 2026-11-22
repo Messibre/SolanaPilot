@@ -103,7 +103,7 @@ export function MobileNav() {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent min-w-[56px]",
+                "flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent min-w-[56px] min-h-11 justify-center",
                 isActive ? "text-accent font-semibold" : "text-text-muted hover:text-foreground"
               )}
               aria-current={isActive ? "page" : undefined}

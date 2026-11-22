@@ -129,8 +129,8 @@ export function RegistryExplorer() {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] sm:text-xs font-medium ${
                 isLive
-                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30"
+                  : "bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/30"
               }`}
               aria-label={isLive ? "Devnet live data" : "Mock demo data"}
             >
@@ -149,10 +149,10 @@ export function RegistryExplorer() {
         <div
           role="status"
           aria-label="Demo mode banner"
-          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-200"
+          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-950 dark:text-amber-100"
         >
           <div className="flex items-center gap-2">
-            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-900 dark:text-amber-300">
               Demo Data Mode
             </span>
             <span>
@@ -162,7 +162,7 @@ export function RegistryExplorer() {
           <button
             type="button"
             onClick={retry}
-            className="text-xs font-medium text-amber-300 underline underline-offset-2 hover:text-amber-100 transition-colors"
+            className="text-xs font-medium text-amber-900 dark:text-amber-300 underline underline-offset-2 hover:opacity-80 transition-colors"
           >
             Retry live fetch
           </button>
@@ -232,7 +232,7 @@ export function RegistryExplorer() {
                   setPageSize(Number(e.target.value));
                   setOffset(0);
                 }}
-                className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
+                className="h-11 sm:h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
               >
                 {PAGE_SIZES.map((size) => (
                   <option key={size} value={size}>
@@ -245,7 +245,7 @@ export function RegistryExplorer() {
                 aria-label="Previous page"
                 onClick={() => setOffset((o) => Math.max(0, o - pageSize))}
                 disabled={offset === 0}
-                className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground disabled:opacity-40"
+                className="inline-flex size-11 sm:size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground disabled:opacity-40"
               >
                 <ChevronLeft className="size-4" aria-hidden="true" />
               </button>
@@ -254,7 +254,7 @@ export function RegistryExplorer() {
                 aria-label="Next page"
                 onClick={() => setOffset((o) => o + pageSize)}
                 disabled={offset + pageSize >= total}
-                className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground disabled:opacity-40"
+                className="inline-flex size-11 sm:size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground disabled:opacity-40"
               >
                 <ChevronRight className="size-4" aria-hidden="true" />
               </button>

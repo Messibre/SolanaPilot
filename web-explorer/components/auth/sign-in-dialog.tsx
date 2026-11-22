@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { signIn } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Github, Loader2, Wallet, X } from "lucide-react";
 import { detectWallets, requestWalletSignature, WalletFlowError, type WalletKey, type WalletOption } from "./wallet";
@@ -28,6 +28,7 @@ interface SignInDialogProps {
  */
 export function SignInDialog({ open, onClose }: SignInDialogProps) {
   const router = useRouter();
+  const { update } = useSession();
   const dialogRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const [wallets, setWallets] = useState<WalletOption[]>([]);
@@ -92,6 +93,9 @@ export function SignInDialog({ open, onClose }: SignInDialogProps) {
         setError("Your wallet signature could not be verified. Please try again.");
         return;
       }
+      // Refresh the client session explicitly; signIn's own background refresh was seen not to land
+      // under heavy load, leaving the header signed out although the session cookie was set.
+      await update();
       setStatus("idle");
       onClose();
       router.refresh();

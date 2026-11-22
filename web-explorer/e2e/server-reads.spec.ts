@@ -101,3 +101,9 @@ test.describe("chain reads happen on the server (T-083)", () => {
     expect(hits).toEqual([]);
   });
 });
+
+test("/api/programs is never reused from the browser cache (stale data after reload)", async ({ request }) => {
+  const res = await request.get("/api/programs?pageSize=1");
+  expect(res.ok()).toBe(true);
+  expect(res.headers()["cache-control"]).toBe("no-store");
+});

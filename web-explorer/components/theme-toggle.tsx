@@ -15,7 +15,7 @@ export function ThemeToggle() {
   if (!mounted) {
     return (
       <div
-        className="size-9 rounded-md border border-border bg-surface"
+        className="size-11 md:size-9 rounded-md border border-border bg-surface"
         aria-hidden="true"
       />
     );
@@ -39,7 +39,7 @@ export function ThemeToggle() {
       onClick={cycleTheme}
       aria-label={getLabel()}
       title={getLabel()}
-      className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="inline-flex size-11 md:size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       {theme === "light" && <Sun className="size-4 text-foreground" />}
       {theme === "dark" && <Moon className="size-4 text-foreground" />}

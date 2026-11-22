@@ -9,6 +9,7 @@
   --text: #17171A;
   --text-muted: #5E5E69;
   --accent: #7A22E0; /* Adjusted for WCAG AA >= 4.5:1 */
+  --accent-text: #7A22E0; /* accent used as TEXT (links); AA on surface */
   --accent-fg: #FFFFFF;
   --success: #0E9F65;
   --danger: #C8303F;
@@ -63,6 +64,7 @@
   --text: #ECECEF;
   --text-muted: #9A9AA5;
   --accent: #9945FF;
+  --accent-text: #B794FF; /* #9945FF text on dark surface is only 3.8:1 */
   --accent-fg: #FFFFFF;
   --success: #14F195;
   --danger: #F05D6C;

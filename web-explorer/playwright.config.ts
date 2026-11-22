@@ -33,7 +33,7 @@ export default defineConfig({
             command: `node scripts/mock-rpc.mjs --port ${RPC_PORT}`,
             url: `${RPC_URL}/__ping`,
             reuseExistingServer: false,
-            timeout: 30_000,
+            timeout: 120_000, // generous: first start on a cold or busy disk can be slow
             env,
             stdout: "pipe" as const,
           },
@@ -42,7 +42,7 @@ export default defineConfig({
       command: `node e2e/support/serve.mjs ${APP_PORT}`,
       url: `${APP_URL}/api/health`,
       reuseExistingServer: false,
-      timeout: 600_000, // includes `next build`
+      timeout: 1_200_000, // includes `next build` (slow disks/VMs can take >10 min)
       env,
       stdout: "ignore",
       stderr: "pipe",

@@ -33,7 +33,13 @@ export async function GET(request: Request) {
   try {
     const registry = await fetchRegistryEntries();
     return NextResponse.json<ProgramsResponse>(queryPrograms(registry.entries, parsed.data, registry.skipped), {
-      headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=45" },
+      // Browsers must not reuse this response: Chrome applies stale-while-revalidate to its own cache
+      // when there is no max-age, which showed stale registry data after a reload. CDNs (Vercel honours
+      // CDN-Cache-Control) may still cache briefly; the server also caches for REGISTRY_CACHE_TTL_MS.
+      headers: {
+        "Cache-Control": "no-store",
+        "CDN-Cache-Control": "public, s-maxage=15, stale-while-revalidate=45",
+      },
     });
   } catch (err) {
     const code = err instanceof RegistryError ? err.code : "decode_failed";
