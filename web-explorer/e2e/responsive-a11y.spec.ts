@@ -29,6 +29,9 @@ async function axeSeriousOrCritical(page: Page) {
 }
 
 test.describe("responsive, states and accessibility (T-092)", () => {
+  // axe over 10 page loads and 20 screenshots in single scenarios.
+  test.describe.configure({ timeout: 240_000 });
+
   test("mobile 390x844: every page fits, list is readable, primary actions are >= 44px", async ({ page, signedIn, logGuard }) => {
     logGuard.allow(/404 .*\/nope|status of 404/);
     expect(signedIn.address).toBeTruthy();

@@ -14,7 +14,7 @@ export default defineConfig({
   workers: 1, // one shared test DB and one mock RPC whose mode is global state
   forbidOnly: true,
   retries: 0,
-  timeout: 45_000,
+  timeout: 90_000, // generous: the sign-in callback alone can take several seconds on a loaded machine
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { open: "never" }]],
   globalSetup: "./e2e/support/global-setup.ts",

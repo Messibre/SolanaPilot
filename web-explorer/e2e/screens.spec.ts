@@ -26,6 +26,9 @@ async function shoot(page: Page, name: string, prepare: () => Promise<void>) {
 }
 
 test.describe("screenshots", () => {
+  // Each scenario takes many full-page screenshots before its sign-in step.
+  test.describe.configure({ timeout: 240_000 });
+
   test("T-086 sign-in: signed-out home, dialog, signed-in account menu", async ({ page, fakeWallet, seededRegistry }) => {
     await shoot(page, "t086-home-signed-out", async () => {
       await page.goto("/");
