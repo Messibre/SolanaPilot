@@ -34,6 +34,7 @@
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
   --color-success: var(--success);
   --color-danger: var(--danger);
   --radius-sm: calc(var(--radius) - 4px);
@@ -53,4 +54,25 @@ body {
 
 code, kbd, samp, pre {
   font-family: var(--font-mono);
+}
+
+/* Skip link (F-15): visually hidden until it receives keyboard focus. */
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 2px solid var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: none;
 }

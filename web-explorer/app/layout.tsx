@@ -21,6 +21,15 @@ const jetbrainsMono = localFont({
   display: 'swap',
 })
 
+// Public site URL comes from env (F-19). Without it, no absolute URL is claimed in metadata.
+const siteUrl = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined
+  } catch {
+    return undefined
+  }
+})()
+
 export const metadata: Metadata = {
   title: 'SolanaPilot Registry | Program Explorer',
   description:
@@ -28,11 +37,11 @@ export const metadata: Metadata = {
   keywords: ['Solana', 'blockchain', 'smart contracts', 'programs', 'registry', 'devnet'],
   authors: [{ name: 'SolanaPilot' }],
   creator: 'SolanaPilot',
-  publisher: 'solanapilot-dev',
+  ...(siteUrl ? { metadataBase: siteUrl } : {}),
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://solanapilot.dev',
+    ...(siteUrl ? { url: siteUrl.origin } : {}),
     siteName: 'SolanaPilot Registry',
     title: 'SolanaPilot Registry | Program Explorer',
     description: 'Browse and explore Solana programs registered from the SolanaPilot extension.',

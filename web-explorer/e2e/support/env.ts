@@ -72,6 +72,8 @@ export function appEnv(): Record<string, string> {
     SOLANA_RPC_URL: RPC_URL,
     // Scenarios switch the mock RPC mode between page loads; the server cache must not hide that.
     REGISTRY_CACHE_TTL_MS: "0",
+    // Baked in at build time, so it must not depend on the per-run port.
+    NEXT_PUBLIC_SITE_URL: "https://explorer.e2e.test",
     NEXT_PUBLIC_SOLANA_NETWORK: "localnet",
     NEXT_TELEMETRY_DISABLED: "1",
     E2E_RPC_PORT: String(RPC_PORT),

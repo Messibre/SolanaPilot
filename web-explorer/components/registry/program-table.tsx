@@ -7,6 +7,7 @@ import {
   formatRelativeTime,
   truncateAddress,
   getSolanaExplorerUrl,
+  formatVersion,
 } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
 
@@ -72,7 +73,7 @@ export function ProgramTable({ programs }: ProgramTableProps) {
                     </div>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span className="text-[11px] text-text-muted font-mono">
-                        v{program.version}
+                        {formatVersion(program.version)}
                       </span>
                       {program.category && (
                         <>
