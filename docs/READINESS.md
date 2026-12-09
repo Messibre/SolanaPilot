@@ -1,8 +1,72 @@
 # SolanaPilot Production-Readiness Audit Report
 
+## Phase 8 update (2026-11-22) — external review findings
+
+The original 2026-11-09 sign-off below was based on unit tests and fakes. The external review
+(`docs/review/external-review-2026-11-18.md`) then showed that sign-in, registry decoding and several
+buttons did not work. Phase 8 fixed each finding and proved it in a real browser against the production
+build, a real Postgres test database and a mock Solana RPC serving IDL-encoded accounts
+(`docs/TESTING.md`). **The "PASSED / production-ready" status of the 2026-11-09 report is withdrawn;
+read the status below instead.**
+
+**Current status: the review findings are fixed and browser-verified locally; NOT yet verified on
+devnet or with a real GitHub OAuth app. See "Still unverified".**
+
+Clean-clone run (`docs/release/clean-clone-run.md`): root verify 357, chat webview 16/16, VS Code
+host smoke PASS, `anchor test` 18/18 (Localnet), web verify 94, **web E2E 63/63** against a
+dedicated Neon test database.
+
+| ID | Status | Commit | Proof (scenario or test) |
+|---|---|---|---|
+| F-01 No sign-in from the UI | fixed | 18cc6a5 | auth-ui.spec "wallet: Sign in -> Phantom -> signed in -> reload keeps it -> Sign out"; "GitHub button goes to the GitHub authorize URL…" |
+| F-02 Wallet sign-in posted to the wrong endpoint | fixed | 18cc6a5 | auth-ui.spec wallet flow (real Auth.js callback, real DB identity row); "failed signature shows a visible error and never signs in" |
+| F-03 Registry data could not be decoded | fixed | 6ceb2d9 | registry.spec "seeded RPC: every IDL-encoded entry is decoded…"; solana.test regression on Anchor-encoded bytes |
+| F-04 Chain reads in the browser | fixed | 2bbe762 | server-reads.spec "the browser never talks to the RPC; the server does", "client bundle contains no Anchor / RPC code" |
+| F-05 My Programs missing, dead buttons, false "live events" | fixed | bb77861 | my-programs.spec (5 scenarios incl. "wallet A sees exactly its two programs", Activity order) |
+| F-06 No migrations | fixed | 1ea61f1, 9f8536e | db-ready.spec "empty DB without deploy -> 503…", "fresh empty DB -> db:deploy -> 200"; clean clone `db:deploy` / `db:status` |
+| F-07 Route guard only checked cookie presence | fixed | ab260d6, 33b1785 | session-guard.spec "junk session cookie…", "no cookie…", "valid session (real DB)…"; proxy.test forged JWT |
+| F-08 SIWS domain from request headers | fixed | 6daf405 | siws-server.spec "message for another domain is rejected, even when the Host header claims that domain" |
+| F-09 Silent nonce fallback, unbounded spoofable rate limit | fixed | 6daf405 | nonce-handler.test "DB down -> 503 auth_unavailable"; siws-server.spec "8 concurrent uses… exactly one succeeds", "after the nonce limit the dialog shows a friendly message"; http.test XFF/eviction |
+| F-10 Type checks off, weak CSP, duplicated headers, middleware deprecated | fixed | ab260d6, 33b1785 | security-headers.spec (nonce CSP, zero violations on 5 pages); `next build` runs TypeScript; no middleware warning |
+| F-11 Anchor 0.30 vs 0.31, Google Fonts at build | fixed | 33b1785 | security-headers.spec "build is offline-safe: no Google Fonts anywhere in the build output" (build not run with network unplugged) |
+| F-12 Unlink race, link 500 on unique violation | fixed | 40aad99 | link-unlink.spec "two concurrent unlinks… leave exactly one identity" (real DB), "linking a wallet owned by another user returns 409" |
+| F-13 GitHub linking created a separate user | fixed (partly verified) | 40aad99 | accounts.test fake GitHub profile attaches to current user / conflict refused; the real GitHub OAuth round-trip was not run |
+| F-14 Client imported server modules | fixed | d2247e2 | format.test (no db/crypto/tweetnacl imports, red-green); `next build` with `server-only` |
+| F-15 Skip link always visible | fixed | b0dd78c | ui-polish.spec "skip link is hidden until Tab, then visible and moves focus to main" |
+| F-16 "vv1.0.0" | fixed | b0dd78c | ui-polish.spec "version text never starts with vv" |
+| F-17 404 without main landmark | fixed | b0dd78c | ui-polish.spec "404 page has a main landmark"; axe on /nope |
+| F-18 Vercel Analytics 404s | fixed | 7e8790a | ui-polish.spec "no console errors on any page off Vercel" |
+| F-19 Placeholder metadata | fixed | b0dd78c | ui-polish.spec "metadata uses NEXT_PUBLIC_SITE_URL and no placeholder values" |
+| F-20 Substring error mapping, hardcoded program ID/category | fixed | 6ceb2d9, 2bbe762 | solana.test "maps any RPC failure to rpc_unreachable…", "reads program id… from the IDL" |
+| F-21 jwt callback queried the DB on every read | fixed (code only) | ab260d6 | provider names load only at sign-in / `trigger: "update"`; no scenario counts DB queries |
+| F-22 Dialog focus management | fixed | 18cc6a5 | auth-ui.spec "keyboard only: open, trap focus, Escape returns focus, then sign in" |
+| F-23 Silent demo-data fallback | fixed | 6ceb2d9 | registry.spec "RPC down: demo banner says RPC unreachable", "corrupt account: … 1 entry could not be read" |
+
+**Also found and fixed during Phase 8 (not in the review):** explorer IDL copy had a corrupted event
+discriminator (19ac605); five contributed VS Code commands were never registered (96525e1); chat
+webview CSP violation, Insert echo error, invalid provider ids and dead dropdowns (6079708); tokens
+used app-wide were missing from Tailwind `@theme` (18cc6a5); `/api/programs` was reused from the
+browser cache via stale-while-revalidate (5261eca); AA contrast and 44 px touch targets (5261eca);
+fresh installs could not build because the Prisma client was not generated (9f8536e); concurrent
+unlinks on a remote database returned 500 (P2028) instead of a clean answer (06aa04d).
+
+**Still unverified / open** (also in `BLOCKERS.md` and taskslist proposals):
+- No devnet end-to-end run (register a program on devnet, see it in the explorer).
+- Real GitHub OAuth sign-in and GitHub linking with a real OAuth app.
+- Offline build with the network actually disabled (only the build-output check ran).
+- Chat Agent mode does not drive the pipeline panel (P-001); cancelling a run does not abort the
+  provider request.
+- Rate limiting is in-memory per server instance (swap point documented).
+- At 390 px the registry tables scroll sideways inside their card with no visual hint.
+- `anchor test` on Windows only with `--skip-build` (GAP-03 below).
+
+---
+
+## Original report (2026-11-09) — superseded where it conflicts with the Phase 8 update
+
 - **Date (UTC)**: 2026-11-09 09:25
 - **Branch**: `feat/refactor`
-- **Evaluation Status**: **PASSED (Production-Ready for Solana Hackathons)**
+- **Evaluation Status (withdrawn, see Phase 8 update)**: PASSED (Production-Ready for Solana Hackathons)
 - **Audit Scope**: Extension Engine, Anchor 0.31 Smart Contract, Next.js 16 Web Explorer, Multi-Provider AI Gateway, Security Countermeasures.
 
 ---

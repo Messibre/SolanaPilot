@@ -218,9 +218,17 @@ It recovers from the files, not from memory — that's by design.
 Run these yourself (the agent can't judge look-and-feel):
 
 ```bash
-npm install && npm run verify                 # root
-cd web-explorer && npm install && npm run verify && npm run dev
+npm ci && npm run verify                      # root: unit tests, secrets, ADRs, IDL sync
+npm run e2e:webview                           # chat webview in Chromium (dark + light)
+npm run test:host                             # real VS Code smoke test (downloads VS Code once; see docs/TESTING.md)
+cd web-explorer && npm ci                     # also runs `prisma generate`
+npm run db:deploy                             # once per database (DATABASE_URL)
+npm run verify && npm run e2e                 # e2e needs DATABASE_URL_TEST (section 8B); builds first
+npm run dev
 ```
+
+What the automated runs do **not** cover (check by hand): a real GitHub OAuth sign-in and GitHub
+linking, a real Phantom/Solflare/Backpack extension, and devnet data in the explorer.
 Then check by hand:
 - [ ] Web: open http://localhost:3000. Switch dark/light. Sign in with GitHub. Sign in with a wallet (Phantom on devnet). Open Profile.
 - [ ] Web: does the whitespace feel right? Is the Solana purple only on buttons/icons/focus? Tell the agent what to change.
@@ -231,6 +239,11 @@ Then check by hand:
 ## 8B. Test environment (needed before Phase 8)
 
 1. **A separate test database.** Create a second, empty Postgres database (a second free Neon database, or a local one). Put its connection string in `web-explorer/.env.local` as `DATABASE_URL_TEST`. The tests wipe tables in this database, so it must NEVER be your real one.
+   Local option used during Phase 8 (Docker Desktop must be running):
+   ```bash
+   docker run -d --name solanapilot-testdb -e POSTGRES_USER=sp_test -e POSTGRES_PASSWORD=sp_test_local -e POSTGRES_DB=solanapilot_test -p 127.0.0.1:55432:5432 postgres:16
+   ```
+   then `DATABASE_URL_TEST="postgresql://sp_test:sp_test_local@127.0.0.1:55432/solanapilot_test"`. After a reboot: `docker start solanapilot-testdb`.
 2. **Playwright browsers.** The agent installs the package, but the browser download is big. Run once yourself:
    ```bash
    cd web-explorer && npx playwright install chromium

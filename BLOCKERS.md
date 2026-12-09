@@ -52,5 +52,23 @@ Active and historical blockers encountered during task execution.
 ### T-054: Rule 7 Scope restriction on `src/core/` for version parsing/decision logic (RESOLVED)
 - **Status**: Resolved. Human authorized expanding T-054 Scope to include `src/core/prereqs.ts` and `src/core/prereqs.test.ts`.
 
+## Phase 8 — open items after T-096 (2026-11-22)
 
+Nothing blocks the Phase 8 tasks (all [x]); these remain unverified or deliberately deferred and need
+the human:
 
+- **Devnet end-to-end not run.** No program was registered on devnet and viewed in the explorer during
+  Phase 8 (all chain data came from the mock RPC with IDL-encoded accounts). Needs a funded devnet
+  wallet and the human's go-ahead to send devnet transactions.
+- **Real GitHub OAuth not run.** The authorize redirect (client_id, redirect_uri, PKCE) is asserted; the
+  round-trip and GitHub *linking* were tested with a fake GitHub profile only. Needs a GitHub OAuth app.
+- **Offline build with the network unplugged not run**; only the build output was checked for Google
+  Fonts URLs.
+- **P-001 (taskslist proposals):** chat Agent mode does not drive the webview pipeline panel; cancel
+  does not abort the in-flight provider request.
+- **Mobile tables:** at 390 px the registry/My Programs tables scroll sideways inside their card with no
+  visual hint (screenshots t092-*-mobile). Design decision for the human (cards vs. table).
+- **Environment:** Docker Desktop on this 8 GB machine repeatedly hung, so the E2E test database is now
+  a dedicated Neon database (`DATABASE_URL_TEST` in `web-explorer/.env.local`; `DATABASE_URL` lines
+  there are commented out). Production builds on the G: drive took ~13 min (2-3 min on C:). The
+  harness allows for it (20 min start-up, 90 s tests, 30 s expects, connect_timeout=30).

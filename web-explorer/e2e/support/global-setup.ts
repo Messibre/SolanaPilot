@@ -24,8 +24,7 @@ export function deployTestSchema(): void {
       return;
     } catch (err) {
       lastError = err;
-      process.stderr.write(`[e2e] db:deploy attempt ${attempt} failed; retrying
-`);
+      process.stderr.write(`[e2e] db:deploy attempt ${attempt} failed; retrying\n`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000 * attempt);
     }
   }
