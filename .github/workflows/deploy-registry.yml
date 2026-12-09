@@ -70,9 +70,22 @@ jobs:
           fi
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
 
+      # The npm builds of anchor-cli 0.31.0/0.31.1 are deprecated as "broken cli build": build the CLI
+      # from the release tag instead and cache the binary (first run compiles for a few minutes).
+      - name: Cache Anchor CLI
+        id: anchor-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/anchor
+          key: anchor-cli-${{ runner.os }}-${{ env.ANCHOR_VERSION }}
+
       - name: Install Anchor CLI
         run: |
-          npm install -g "@coral-xyz/anchor-cli@${ANCHOR_VERSION}"
+          if [ "${{ steps.anchor-cache.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q build-essential pkg-config libudev-dev libssl-dev llvm libclang-dev protobuf-compiler
+            cargo install --git https://github.com/coral-xyz/anchor --tag "v${ANCHOR_VERSION}" anchor-cli --locked --force
+          fi
           anchor --version | grep -q "anchor-cli ${ANCHOR_VERSION}" || { echo "::error::anchor-cli ${ANCHOR_VERSION} not installed"; exit 1; }
 
       - name: Versions
