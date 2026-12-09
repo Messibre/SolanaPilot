@@ -45,7 +45,10 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json(
       { error: result.error, code: result.code },
-      { status: result.code === "last_identity" ? 409 : 404 },
+      {
+        status: result.code === "last_identity" ? 409 : result.code === "busy" ? 503 : 404,
+        ...(result.code === "busy" ? { headers: { "Retry-After": "2" } } : {}),
+      },
     );
   }
 

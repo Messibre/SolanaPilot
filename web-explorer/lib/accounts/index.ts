@@ -17,7 +17,7 @@ export class IdentityConflictError extends Error {
   }
 }
 
-export type DeleteOutcome = "deleted" | "last" | "not_found";
+export type DeleteOutcome = "deleted" | "last" | "not_found" | "busy";
 
 export interface AccountLinkDatabase {
   findIdentity(provider: string, providerAccountId: string): Promise<IdentityRecord | null>;
@@ -63,7 +63,8 @@ export const prismaAccountLinkDb: AccountLinkDatabase = {
   },
 
   async deleteIdentityUnlessLast(userId, provider, providerAccountId) {
-    return db.$transaction(async (tx) => {
+    try {
+      return await db.$transaction(async (tx) => {
       // Row locks on ALL of the user's identities: a concurrent unlink waits here until we commit,
       // then sees the post-delete count. Two concurrent unlinks can no longer both pass the check.
       const rows = await tx.$queryRaw<Array<{ id: string; provider: string; providerAccountId: string }>>`
@@ -72,14 +73,25 @@ export const prismaAccountLinkDb: AccountLinkDatabase = {
       if (!target) return "not_found";
       if (rows.length <= 1) return "last";
       await tx.identity.delete({ where: { id: target.id } });
-      return "deleted";
-    });
+      return "deleted" as const;
+      },
+      // Prisma's defaults (2 s to start, 5 s to run) are too short when a concurrent unlink holds the
+      // row locks on a remote database; that surfaced as an unhandled 500 (P2028).
+      { maxWait: 10_000, timeout: 15_000 },
+      );
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2028") {
+        console.warn("[accounts] unlink transaction could not start in time: answering busy");
+        return "busy";
+      }
+      throw err;
+    }
   },
 };
 
 export type LinkResult =
   | { ok: true; message?: string }
-  | { ok: false; code: "conflict" | "last_identity" | "not_found"; error: string };
+  | { ok: false; code: "conflict" | "last_identity" | "not_found" | "busy"; error: string };
 
 const CONFLICT: LinkResult = {
   ok: false,
@@ -118,6 +130,9 @@ export async function unlinkIdentity(
 ): Promise<LinkResult> {
   const outcome = await database.deleteIdentityUnlessLast(params.userId, params.provider, params.providerAccountId);
   if (outcome === "deleted") return { ok: true };
+  if (outcome === "busy") {
+    return { ok: false, code: "busy", error: "Your account is busy with another change. Please try again." };
+  }
   if (outcome === "last") {
     return {
       ok: false,

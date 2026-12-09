@@ -15,7 +15,8 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   timeout: 90_000, // generous: the sign-in callback alone can take several seconds on a loaded machine
-  expect: { timeout: 10_000 },
+  // 30 s: with a remote test DB (e.g. Neon) one sign-in round trip can take >10 s on a cold start.
+  expect: { timeout: 30_000 },
   reporter: [["list"], ["html", { open: "never" }]],
   globalSetup: "./e2e/support/global-setup.ts",
   use: {
