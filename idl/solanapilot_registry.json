@@ -6,7 +6,6 @@
     "spec": "0.1.0",
     "description": "SolanaPilot Registry - On-chain registry for AI-generated Solana programs"
   },
-  "docs": [],
   "instructions": [
     {
       "name": "close_program_entry",
@@ -31,12 +30,36 @@
       "accounts": [
         {
           "name": "program_entry",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "program_entry.program_id",
+                "account": "ProgramEntry"
+              }
+            ]
+          }
         },
         {
           "name": "creator",
           "writable": true,
-          "signer": true
+          "signer": true,
+          "relations": [
+            "program_entry"
+          ]
         }
       ],
       "args": []
@@ -64,7 +87,28 @@
       "accounts": [
         {
           "name": "program_entry",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "program_entry.program_id",
+                "account": "ProgramEntry"
+              }
+            ]
+          }
         },
         {
           "name": "authority",
@@ -100,7 +144,27 @@
       "accounts": [
         {
           "name": "program_entry",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "program_id"
+              }
+            ]
+          }
         },
         {
           "name": "creator",
@@ -108,7 +172,8 @@
           "signer": true
         },
         {
-          "name": "system_program"
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
@@ -157,11 +222,35 @@
       "accounts": [
         {
           "name": "program_entry",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "program_entry.program_id",
+                "account": "ProgramEntry"
+              }
+            ]
+          }
         },
         {
           "name": "creator",
-          "signer": true
+          "signer": true,
+          "relations": [
+            "program_entry"
+          ]
         }
       ],
       "args": [
@@ -197,6 +286,7 @@
   ],
   "events": [
     {
+      "name": "DeploymentLoggedEvent",
       "discriminator": [
         165,
         242,
@@ -206,8 +296,46 @@
         170,
         35,
         154
-      ],
-      "name": "DeploymentLoggedEvent"
+      ]
+    },
+    {
+      "name": "ProgramEntryClosedEvent",
+      "discriminator": [
+        230,
+        211,
+        151,
+        173,
+        33,
+        117,
+        111,
+        131
+      ]
+    },
+    {
+      "name": "ProgramInfoUpdatedEvent",
+      "discriminator": [
+        181,
+        68,
+        52,
+        157,
+        111,
+        160,
+        207,
+        61
+      ]
+    },
+    {
+      "name": "ProgramRegisteredEvent",
+      "discriminator": [
+        82,
+        79,
+        51,
+        100,
+        228,
+        188,
+        9,
+        53
+      ]
     }
   ],
   "errors": [
@@ -261,6 +389,7 @@
     {
       "name": "DeploymentLoggedEvent",
       "type": {
+        "kind": "struct",
         "fields": [
           {
             "name": "program_id",
@@ -274,8 +403,7 @@
             "name": "authority",
             "type": "pubkey"
           }
-        ],
-        "kind": "struct"
+        ]
       }
     },
     {
@@ -325,7 +453,66 @@
           }
         ]
       }
+    },
+    {
+      "name": "ProgramEntryClosedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "program_id",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProgramInfoUpdatedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "program_id",
+            "type": "pubkey"
+          },
+          {
+            "name": "last_updated",
+            "type": "i64"
+          },
+          {
+            "name": "instruction_count",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProgramRegisteredEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "program_id",
+            "type": "pubkey"
+          },
+          {
+            "name": "program_name",
+            "type": "string"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
     }
-  ],
-  "constants": []
+  ]
 }
