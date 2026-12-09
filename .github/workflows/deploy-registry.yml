@@ -100,7 +100,19 @@ jobs:
       - name: Record build hash
         run: |
           SO="target/deploy/${PROGRAM_NAME}.so"
-          test -f "$SO" || { echo "::error::$SO not found after anchor build"; exit 1; }
+          if [ ! -f "$SO" ]; then
+            # programs/registry is its own cargo workspace (own Cargo.lock), so cargo-build-sbf may
+            # write the binary under programs/registry/target/deploy instead of the root target/.
+            FOUND="$(find . -path ./node_modules -prune -o -type f -path "*/deploy/${PROGRAM_NAME}.so" -print | head -1)"
+            if [ -z "$FOUND" ]; then
+              echo "::error::${PROGRAM_NAME}.so not found after anchor build. .so files present:"
+              find . -path ./node_modules -prune -o -type f -name "*.so" -print
+              exit 1
+            fi
+            echo "Binary found at $FOUND; copying to $SO"
+            mkdir -p target/deploy
+            cp "$FOUND" "$SO"
+          fi
           echo "Built \`${PROGRAM_NAME}.so\`: $(stat -c%s "$SO") bytes, sha256 \`$(sha256sum "$SO" | cut -c1-64)\`" >> "$GITHUB_STEP_SUMMARY"
 
       # Uploaded before the IDL check so a mismatch can be inspected (download the artifact).
