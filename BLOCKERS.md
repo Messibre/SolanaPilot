@@ -80,3 +80,15 @@ checks the IDL, then upgrades `HsgU4d…` in place only when the bytes changed, 
 missing key, the wrong key or low SOL. The devnet program already equals the current build.
 **Open:** the owner must add the `DEVNET_DEPLOYER_KEYPAIR` secret, then run the workflow once. The new
 workflow has not run on GitHub yet. Details: `docs/release/go-live.md` §0.
+
+## Devnet rejects SBPF v0 deploys (found 2026-12-09)
+
+Devnet activated `disable_sbpf_v0_v1_v2_deployment` at slot 528768000, so it now accepts only SBPF v3
+programs. The registry and every program the extension generates are built with Anchor 0.31, which
+produces SBPF v0, so they **cannot be deployed or upgraded on devnet**. The existing registry still runs.
+
+Fix: migrate to Anchor 1.x (SBPF v3 by default). That covers the program, the IDL, the TS clients, the
+extension templates and CI. Decision for the owner.
+
+The deploy workflow now stops early with this message instead of spending SOL. Details:
+`docs/release/go-live.md` §0.

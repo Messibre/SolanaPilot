@@ -195,6 +195,21 @@ jobs:
           fi
           echo "unchanged=false" >> "$GITHUB_OUTPUT"
 
+          # The cluster rejects programs whose SBPF version it no longer deploys, but only AFTER the
+          # whole buffer is written (SOL locked in it). Check first. ELF e_flags holds the version.
+          ARCH="$(od -An -t u4 -j 48 -N 4 "$SO" | tr -d ' ')"
+          GATE=B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g   # disable_sbpf_v0_v1_v2_deployment
+          GATE_DATA="$(curl -sS "$RPC_URL" -H 'content-type: application/json' \
+            -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccountInfo\",\"params\":[\"$GATE\",{\"encoding\":\"base64\"}]}" \
+            | jq -r '.result.value.data[0] // empty')"
+          GATE_ON=0
+          if [ -n "$GATE_DATA" ] && [ "$(printf '%s' "$GATE_DATA" | base64 -d | head -c1 | od -An -t u1 | tr -d ' ')" = 1 ]; then GATE_ON=1; fi
+          echo "Build is SBPF v$ARCH; cluster deploys only SBPF v3: $([ $GATE_ON = 1 ] && echo yes || echo no)"
+          if [ "$GATE_ON" = 1 ] && [ "$ARCH" -lt 3 ]; then
+            echo "::error::This cluster only accepts SBPF v3 programs, but the build is SBPF v$ARCH (Anchor ${ANCHOR_VERSION} / Agave ${SOLANA_VERSION}). Build with a toolchain that targets SBPF v3 (Anchor 1.x). Nothing was written on-chain. See docs/release/go-live.md section 0."
+            exit 1
+          fi
+
           # Upgrades write the new bytes to a temporary buffer account first (rent is refunded afterwards).
           NEED="$(solana rent "$((BUILT_LEN + 45))" --url "$RPC_URL" --lamports | grep -o '[0-9]\+' | head -1)"
           NEED=$((NEED + 50000000))
@@ -215,6 +230,7 @@ jobs:
             --keypair "$RUNNER_TEMP/deployer.json" --url "$RPC_URL"
 
       - name: Upgrade program on devnet
+        id: upgrade
         if: steps.check.outputs.unchanged == 'false'
         run: |
           solana program deploy "${{ steps.check.outputs.so }}" \
@@ -224,6 +240,14 @@ jobs:
             --url "$RPC_URL" \
             --max-sign-attempts 30 \
             --with-compute-unit-price 10000
+
+      # A failed upgrade leaves the written buffer holding SOL. Close the deployer's buffers so the
+      # rent returns to the deployer wallet.
+      - name: Reclaim SOL from failed upgrade buffers
+        if: failure() && steps.upgrade.outcome == 'failure'
+        run: |
+          solana program close --buffers --keypair "$RUNNER_TEMP/deployer.json" --url "$RPC_URL" || true
+          solana balance "$DEPLOYER" --url "$RPC_URL"
 
       - name: Verify on-chain bytes equal the build
         if: steps.check.outputs.unchanged == 'false'
