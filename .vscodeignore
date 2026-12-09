@@ -69,3 +69,5 @@ test-results/**
 .eslintrc.json
 .prettierrc
 .env.example
+Cargo.toml
+Cargo.lock
