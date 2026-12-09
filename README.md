@@ -10,7 +10,7 @@
 SolanaPilot is an AI-assisted development suite that automates the entire Solana engineering lifecycle for hackathons. Instead of copying snippets from web search into an editor, SolanaPilot acts as an autonomous pairing partner:
 
 1. **Plan & Architecture**: Synthesizes instructions, accounts, and PDA seeds from natural language.
-2. **Generate**: Writes production-grade Anchor 0.31 Rust code and TypeScript tests.
+2. **Generate**: Writes production-grade Anchor 1.2 Rust code and TypeScript tests.
 3. **Build & Auto-Fix**: Compiles with `anchor build`, automatically parsing compiler errors and applying surgical patches (up to 3 repair cycles).
 4. **Test & Security Review**: Executes `anchor test` and evaluates code against a static smart contract security checklist.
 5. **Devnet Deploy & Register**: Deploys to Solana Devnet and records program metadata in the decentralized SolanaPilot Registry.
@@ -22,10 +22,10 @@ SolanaPilot is an AI-assisted development suite that automates the entire Solana
 
 ### 1. Prerequisites
 
-- **Node.js**: `v20.x` or later (`node --version`)
+- **Node.js**: `v20.18` or later (`node --version`)
 - **Rust**: Stable toolchain (`rustc --version`)
-- **Solana CLI**: `v1.18.x` or later (`solana --version`)
-- **Anchor CLI**: `v0.31.1` (`anchor --version`)
+- **Solana CLI (Agave)**: `v4.1.x` or later (`solana --version`)
+- **Anchor CLI**: `v1.2.2` (`anchor --version`). Anchor 0.x builds SBPF v0 programs, which devnet no longer accepts.
 
 ### 2. Install & Compile
 
@@ -105,10 +105,10 @@ src/                      # VS Code Extension (TypeScript)
   ai/                     # Multi-provider gateway and structured JSON repair
   agent/                  # 8-stage ReAct loop, tool registry, token budget, receipts
   deploy/                 # Devnet-guarded execution runner
-  registry/               # Anchor 0.31 client for on-chain registration
+  registry/               # Anchor 1.x client for on-chain registration
   chat/                   # Webview chat panel and message protocol
   vscodeAdapters/         # Isolated bridge to VS Code APIs
-programs/registry/        # Anchor 0.31 registry contract (on-chain metadata)
+programs/registry/        # Anchor 1.2 registry contract (on-chain metadata)
 web-explorer/             # Next.js 16 Web Explorer (SIWS, Auth.js v5, Prisma)
 ```
 

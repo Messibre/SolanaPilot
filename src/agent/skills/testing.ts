@@ -5,6 +5,7 @@
  */
 
 import type { Skill } from "./types";
+import { ANCHOR_TS_PACKAGE } from "../../core/toolchain";
 
 export const testingSkill: Skill = {
   id: "testing",
@@ -12,7 +13,7 @@ export const testingSkill: Skill = {
   description: "Anchor TypeScript integration tests (Mocha/Chai), happy-path execution, expected error assertions, and devnet verification.",
   triggerKeywords: ["test", "testing", "mocha", "chai", "anchor test", "validator", "bankrun"],
   relevantStages: ["VALIDATE", "BUILD", "TEST", "FIX"],
-  workflow: `1. Import * as anchor from "@coral-xyz/anchor" and { expect } from "chai"
+  workflow: `1. Import * as anchor from "${ANCHOR_TS_PACKAGE}" and { expect } from "chai"
 2. Initialize program client with anchor.workspace.ProgramName
 3. Test happy path: invoke instruction and assert account data changes
 4. Test failure path: assert expected errors and constraints reject unauthorized callers`,

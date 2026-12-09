@@ -12,6 +12,7 @@ import type { LlmClient } from "../../ai/types";
 import { generateStructured } from "../../ai/structured";
 import { SkillLoader } from "../skills/loader";
 import { GeneratedFileSchema } from "./generate";
+import { ANCHOR_TS_PACKAGE } from "../../core/toolchain";
 
 export const InstructionCoverageSchema = z.object({
   instructionName: z.string().min(1, "Instruction name cannot be empty").max(64),
@@ -68,7 +69,7 @@ Respond with a JSON object adhering to this schema:
   "testFiles": [
     {
       "path": "tests/${input.programName}.ts",
-      "content": "import * as anchor from '@coral-xyz/anchor';\nimport { expect } from 'chai';\n..."
+      "content": "import * as anchor from '${ANCHOR_TS_PACKAGE}';\nimport { expect } from 'chai';\n..."
     }
   ],
   "coverage": [

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BN, BorshAccountsCoder, Program, AnchorProvider, type Idl, type Wallet } from "@coral-xyz/anchor";
+import { BN, BorshAccountsCoder, Program, AnchorProvider, type Idl, type Wallet } from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import idlJson from "./idl.json";
 import {

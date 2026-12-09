@@ -93,7 +93,7 @@ test.describe("chain reads happen on the server (T-083)", () => {
   test("client bundle contains no Anchor / RPC code", async () => {
     const files = walk(path.join(WEB_ROOT, ".next", "static")).filter((f) => f.endsWith(".js"));
     expect(files.length).toBeGreaterThan(0);
-    const markers = ["coral-xyz", "getProgramAccounts", "Account not found", "BorshAccountsCoder"];
+    const markers = ["coral-xyz", "@anchor-lang/core", "getProgramAccounts", "Account not found", "BorshAccountsCoder"];
     const hits = files.flatMap((f) => {
       const src = readFileSync(f, "utf8");
       return markers.filter((m) => src.includes(m)).map((m) => `${path.basename(f)}: ${m}`);

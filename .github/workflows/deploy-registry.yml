@@ -1,6 +1,7 @@
 name: Registry program (build, deploy to devnet)
 
-# build:  every push/PR that touches the program — anchor build + IDL drift checks.
+# build:  every push (any branch) or PR that touches the program — anchor build (SBPF v3), IDL drift
+#         check, and the registry test suite against a local validator.
 # deploy: pushes to main/deploy and manual runs — upgrades the EXISTING devnet program in place.
 #         Needs the repo (or `devnet` environment) secret DEVNET_DEPLOYER_KEYPAIR: the JSON byte array
 #         of the program's upgrade-authority keypair. Optional secret DEVNET_RPC_URL (keyed RPC).
@@ -9,13 +10,13 @@ name: Registry program (build, deploy to devnet)
 
 on:
   push:
-    branches: [main, deploy]
     paths:
       - "programs/**"
       - "Anchor.toml"
       - "idl/**"
       - "web-explorer/lib/idl.json"
       - "scripts/check-idl-sync.mjs"
+      - "tests/**"
       - ".github/workflows/deploy-registry.yml"
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - "idl/**"
       - "web-explorer/lib/idl.json"
       - "scripts/check-idl-sync.mjs"
+      - "tests/**"
       - ".github/workflows/deploy-registry.yml"
   workflow_dispatch:
 
@@ -37,8 +39,10 @@ concurrency:
 env:
   PROGRAM_ID: HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa
   PROGRAM_NAME: solanapilot_registry
-  SOLANA_VERSION: v2.1.21
-  ANCHOR_VERSION: 0.31.0
+  # Anchor 1.x builds SBPF v3 (devnet rejects v0-v2 deploys since slot 528768000); Anchor 1.2.x is
+  # tested with Agave 4.1.2. Keep in sync with src/core/toolchain.ts.
+  SOLANA_VERSION: v4.1.2
+  ANCHOR_VERSION: 1.2.2
 
 jobs:
   build:
@@ -48,7 +52,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: IDL copies in sync (idl/ = web-explorer, address = declare_id!)
         run: node scripts/check-idl-sync.mjs
@@ -70,8 +74,7 @@ jobs:
           fi
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
 
-      # The npm builds of anchor-cli 0.31.0/0.31.1 are deprecated as "broken cli build": build the CLI
-      # from the release tag instead and cache the binary (first run compiles for a few minutes).
+      # Built from the release tag and cached (first run compiles for a few minutes).
       - name: Cache Anchor CLI
         id: anchor-cache
         uses: actions/cache@v4
@@ -84,7 +87,7 @@ jobs:
           if [ "${{ steps.anchor-cache.outputs.cache-hit }}" != "true" ]; then
             sudo apt-get update -q
             sudo apt-get install -y -q build-essential pkg-config libudev-dev libssl-dev llvm libclang-dev protobuf-compiler
-            cargo install --git https://github.com/coral-xyz/anchor --tag "v${ANCHOR_VERSION}" anchor-cli --locked --force
+            cargo install --git https://github.com/solana-foundation/anchor --tag "v${ANCHOR_VERSION}" anchor-cli --locked --force
           fi
           anchor --version | grep -q "anchor-cli ${ANCHOR_VERSION}" || { echo "::error::anchor-cli ${ANCHOR_VERSION} not installed"; exit 1; }
 
@@ -124,6 +127,19 @@ jobs:
             target/idl/${{ env.PROGRAM_NAME }}.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Binary is SBPF v3
+        run: |
+          ARCH="$(od -An -t u4 -j 48 -N 4 "target/deploy/${PROGRAM_NAME}.so" | tr -d ' ')"
+          echo "SBPF version (ELF e_flags): $ARCH"
+          [ "$ARCH" = 3 ] || { echo "::error::expected an SBPF v3 binary, got v$ARCH"; exit 1; }
+
+      - name: Registry tests on a local validator (anchor test)
+        run: |
+          npm ci --no-audit --no-fund
+          mkdir -p ~/.config/solana
+          solana-keygen new --no-bip39-passphrase --silent --force -o ~/.config/solana/id.json >/dev/null
+          anchor test --skip-build
 
       - name: Built IDL matches the committed IDL
         run: node scripts/compare-built-idl.mjs "target/idl/${PROGRAM_NAME}.json" "idl/${PROGRAM_NAME}.json" "$PROGRAM_ID"

@@ -14,6 +14,7 @@ import { generateStructured } from "../../ai/structured";
 import { SkillLoader } from "../skills/loader";
 import { buildStage, type BuildStageResult, type ParsedCompilerError } from "./build";
 import type { TerminalState } from "../receipts";
+import { ANCHOR_TOOLCHAIN_RULES, ANCHOR_VERSION } from "../../core/toolchain";
 
 export const PatchItemSchema = z.object({
   file: relativeWorkspacePathSchema,
@@ -173,7 +174,9 @@ Respond with a JSON patch object:
 Rules:
 1. Provide SURGICAL patches (file, search, replace). Do NOT rewrite entire files.
 2. Search string must match exactly in the target file.
-3. Use correct Anchor 0.30+ idioms.`;
+3. Use correct Anchor ${ANCHOR_VERSION} idioms.
+
+${ANCHOR_TOOLCHAIN_RULES}`;
 
     const fixResult = await generateStructured(
       input.client,

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { Connection, PublicKey, SystemProgram } from "@solana/web3.js";
-import { Program, AnchorProvider, Idl } from "@coral-xyz/anchor";
+import { Program, AnchorProvider, Idl } from "@anchor-lang/core";
 import * as fs from "fs";
 import * as path from "path";
 

@@ -31,16 +31,17 @@ Check each with the command shown. All must print a version.
 | Git | `git --version` | |
 | Rust (stable) | `rustc --version` | https://rustup.rs |
 | Solana CLI (Agave) | `solana --version` | https://solana.com/docs/intro/installation |
-| Anchor CLI **0.31 or newer** | `anchor --version` | see below |
+| Anchor CLI **1.2.2** (1.x required) | `anchor --version` | see below |
 | VS Code | — | for testing the extension |
 | Antigravity | — | where the agent runs |
 
-**Anchor upgrade (important).** Your README says Anchor 0.30.0. The refactor upgrades to 0.31 or newer, and the agent is **not allowed** to install system tools. So you do it:
+**Anchor 1.x (important).** Since slot 528768000, devnet only accepts SBPF v3 programs. Anchor 0.x builds SBPF v0, so it can no longer deploy to devnet. Anchor 1.x builds v3 by default. The agent is **not allowed** to install system tools, so you do it:
 
 ```bash
-cargo install --git https://github.com/coral-xyz/anchor avm --force   # installs the Anchor version manager
-avm install latest
-avm use latest
+cargo install --git https://github.com/solana-foundation/anchor avm --force   # installs the Anchor version manager
+avm install 1.2.2
+avm use 1.2.2
+sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)"   # Agave 4.1.2, the Solana CLI Anchor 1.2 is tested with
 anchor --version
 ```
 

@@ -63,7 +63,7 @@ pub struct Initialize {}
     testFiles: [
       {
         path: "tests/my_vault.ts",
-        content: `import * as anchor from "@coral-xyz/anchor";
+        content: `import * as anchor from "@anchor-lang/core";
 describe("my_vault", () => {
   it("initializes", async () => {});
 });`,

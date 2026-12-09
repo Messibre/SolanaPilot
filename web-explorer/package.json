@@ -18,7 +18,7 @@
     "check:idl-sync": "node ../scripts/check-idl-sync.mjs"
   },
   "dependencies": {
-    "@coral-xyz/anchor": "^0.31.1",
+    "@anchor-lang/core": "^1.2.2",
     "@prisma/client": "^6.19.3",
     "@radix-ui/react-select": "2.2.6",
     "@radix-ui/react-slot": "1.2.4",

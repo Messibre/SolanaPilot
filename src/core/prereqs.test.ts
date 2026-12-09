@@ -57,24 +57,25 @@ describe("core/prereqs", () => {
   });
 
   describe("checkAnchorVersion", () => {
-    it("approves Anchor >= 0.31.0", () => {
-      const result = checkAnchorVersion("anchor-cli 0.31.0");
+    it("approves Anchor 1.x (builds SBPF v3, which devnet accepts)", () => {
+      const result = checkAnchorVersion("anchor-cli 1.2.2");
       expect(result.supported).toBe(true);
-      expect(result.version).toBe("0.31.0");
+      expect(result.version).toBe("1.2.2");
       expect(result.warning).toBeUndefined();
     });
 
-    it("approves Anchor 0.32.0 and higher", () => {
-      const result = checkAnchorVersion("anchor-cli 0.32.1");
-      expect(result.supported).toBe(true);
-      expect(result.version).toBe("0.32.1");
+    it("approves later majors", () => {
+      expect(checkAnchorVersion("anchor-cli 2.0.0").supported).toBe(true);
     });
 
-    it("warns when Anchor < 0.31.0", () => {
-      const result = checkAnchorVersion("anchor-cli 0.30.1");
-      expect(result.supported).toBe(false);
-      expect(result.version).toBe("0.30.1");
-      expect(result.warning).toContain("Anchor >= 0.31 is required");
+    it("rejects Anchor 0.x, including 0.31/0.32 (SBPF v0, rejected by devnet)", () => {
+      for (const v of ["0.30.1", "0.31.0", "0.32.1"]) {
+        const result = checkAnchorVersion(`anchor-cli ${v}`);
+        expect(result.supported).toBe(false);
+        expect(result.version).toBe(v);
+        expect(result.warning).toContain("Anchor >= 1.0 is required");
+        expect(result.warning).toContain("SBPF v0");
+      }
     });
 
     it("warns when Anchor version cannot be parsed", () => {
@@ -89,7 +90,7 @@ describe("core/prereqs", () => {
       const notices = evaluateToolNotices({
         solanaInstalled: false,
         anchorInstalled: true,
-        anchorVersion: "0.31.0",
+        anchorVersion: "1.2.2",
         anchorSupported: true,
       });
       expect(notices).toContainEqual({
@@ -113,7 +114,7 @@ describe("core/prereqs", () => {
       });
     });
 
-    it("returns warning if Anchor version is < 0.31", () => {
+    it("returns warning if Anchor version is below 1.0", () => {
       const notices = evaluateToolNotices({
         solanaInstalled: true,
         solanaVersion: "1.18.26",
@@ -134,7 +135,7 @@ describe("core/prereqs", () => {
         solanaInstalled: true,
         solanaVersion: "1.18.26",
         anchorInstalled: true,
-        anchorVersion: "0.31.0",
+        anchorVersion: "1.2.2",
         anchorSupported: true,
       });
       expect(notices).toHaveLength(0);

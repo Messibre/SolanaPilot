@@ -3,6 +3,8 @@
  * Zero VS Code dependencies per Agent.md §6.
  */
 
+import { ANCHOR_MIN_MAJOR, ANCHOR_VERSION } from "./toolchain";
+
 export interface SemVer {
   major: number;
   minor: number;
@@ -94,19 +96,19 @@ export function parseToolVersion(rawOutput: string): ParsedToolVersion | null {
 }
 
 /**
- * Checks whether an Anchor CLI version meets minimum requirements (Anchor >= 0.31).
+ * Checks whether an Anchor CLI version meets the minimum (Anchor 1.x). Older Anchor builds SBPF v0
+ * programs, which devnet no longer accepts for deployment (see ./toolchain).
  */
 export function checkAnchorVersion(rawOutput: string): AnchorVersionCheck {
   const parsed = parseToolVersion(rawOutput);
   if (!parsed || !parsed.semver) {
     return {
       supported: false,
-      warning: "Unable to detect Anchor version. SolanaPilot requires Anchor >= 0.31.",
+      warning: `Unable to detect Anchor version. ${ANCHOR_REQUIREMENT}`,
     };
   }
 
-  const { major, minor } = parsed.semver;
-  if (major > 0 || (major === 0 && minor >= 31)) {
+  if (parsed.semver.major >= ANCHOR_MIN_MAJOR) {
     return {
       supported: true,
       version: parsed.version,
@@ -116,9 +118,11 @@ export function checkAnchorVersion(rawOutput: string): AnchorVersionCheck {
   return {
     supported: false,
     version: parsed.version,
-    warning: `Anchor >= 0.31 is required for SolanaPilot 2.0 (detected ${parsed.version}).`,
+    warning: `Anchor >= ${ANCHOR_MIN_MAJOR}.0 is required (detected ${parsed.version}): older Anchor builds SBPF v0 programs, which devnet no longer accepts. Install Anchor ${ANCHOR_VERSION} with avm.`,
   };
 }
+
+const ANCHOR_REQUIREMENT = `SolanaPilot requires Anchor >= ${ANCHOR_MIN_MAJOR}.0 (recommended ${ANCHOR_VERSION}).`;
 
 /**
  * Evaluates tool statuses and generates human-readable missing or outdated tool notices.
@@ -144,7 +148,7 @@ export function evaluateToolNotices(status: ToolStatus): ToolNotice[] {
     notices.push({
       severity: "warning",
       tool: "anchor",
-      message: status.anchorWarning ?? "Anchor version is unsupported. SolanaPilot requires Anchor >= 0.31.",
+      message: status.anchorWarning ?? `Anchor version is unsupported. ${ANCHOR_REQUIREMENT}`,
     });
   }
 

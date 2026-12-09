@@ -20,7 +20,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import anchor from "@coral-xyz/anchor";
+import anchor from "@anchor-lang/core";
 import web3 from "@solana/web3.js";
 import bs58 from "bs58";
 

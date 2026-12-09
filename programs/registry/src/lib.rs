@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_lang::solana_program::sysvar::SysvarId;
 
 declare_id!("HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa");
 
@@ -38,8 +39,8 @@ pub mod solanapilot_registry {
         // Validate program_id is not a system account or common non-program sysvar keys
         require!(
             program_id != System::id() 
-            && program_id != anchor_lang::solana_program::sysvar::clock::ID
-            && program_id != anchor_lang::solana_program::sysvar::rent::ID,
+            && program_id != Clock::id()
+            && program_id != Rent::id(),
             ErrorCode::InvalidProgramId
         );
         

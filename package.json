@@ -239,7 +239,7 @@
   },
   "icon": "assets/icon.png",
   "dependencies": {
-    "@coral-xyz/anchor": "^0.31.0",
+    "@anchor-lang/core": "^1.2.2",
     "@google/genai": "^2.32.0",
     "@solana/web3.js": "^1.95.0",
     "zod": "^3.25.76"

@@ -94,7 +94,7 @@ describe("Stage: TEST generation", () => {
       testFiles: [
         {
           path: "tests/my_vault.ts",
-          content: "import * as anchor from '@coral-xyz/anchor';\nimport { expect } from 'chai';\n\ndescribe('my_vault', () => {});",
+          content: "import * as anchor from '@anchor-lang/core';\nimport { expect } from 'chai';\n\ndescribe('my_vault', () => {});",
         },
       ],
       coverage: [

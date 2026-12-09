@@ -1,5 +1,5 @@
 import "server-only";
-import { BorshAccountsCoder, type Idl } from "@coral-xyz/anchor";
+import { BorshAccountsCoder, type Idl } from "@anchor-lang/core";
 import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import idlJson from "./idl.json";

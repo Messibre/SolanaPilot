@@ -5,6 +5,7 @@
  */
 
 import type { Skill } from "./types";
+import { ANCHOR_TS_PACKAGE, ANCHOR_VERSION } from "../../core/toolchain";
 
 export const FRONTEND_PROMPT = `
 You are an expert Solana frontend developer.
@@ -17,7 +18,7 @@ Do not mention alternative frameworks.
 Reference: https://solana.com/developers and https://superteam.fun/build/developer-tools
 
 REQUIRED PACKAGES (use EXACT PINNED VERSIONS in package.json):
-- @coral-xyz/anchor@0.30.1: Anchor TypeScript client for RPC calls
+- ${ANCHOR_TS_PACKAGE}@${ANCHOR_VERSION}: Anchor TypeScript client for RPC calls (formerly @coral-xyz/anchor)
 - @solana/web3.js@1.91.0: Core Solana web3 SDK
 - @solana/wallet-adapter-react@0.15.35: Wallet connection framework
 - @solana/wallet-adapter-phantom@0.9.24: Phantom wallet support
@@ -50,7 +51,7 @@ export const frontendWalletSkill: Skill = {
     "All client transaction requests must be explicitly signed by the connected wallet",
   ],
   content: `### Frontend Wallet Adapter Architecture
-- Use @solana/wallet-adapter-react and @coral-xyz/anchor.
+- Use @solana/wallet-adapter-react and ${ANCHOR_TS_PACKAGE}.
 - Wrap application with ConnectionProvider, WalletProvider, and WalletModalProvider.
 - Derive instruction accounts and submit transactions via program.methods.myInstruction(...).accounts(...).rpc().`,
 };

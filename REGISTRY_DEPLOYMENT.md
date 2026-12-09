@@ -2,7 +2,7 @@
 
 ## Overview
 
-The SolanaPilot registry is an Anchor 0.31 smart contract on Solana Devnet that indexes metadata for AI-generated programs. It records program identity, human-readable descriptions, instruction counts, deployment metrics, and provides creator-controlled updates and rent-reclamation closing.
+The SolanaPilot registry is an Anchor 1.2 smart contract on Solana Devnet that indexes metadata for AI-generated programs. It records program identity, human-readable descriptions, instruction counts, deployment metrics, and provides creator-controlled updates and rent-reclamation closing.
 
 ---
 
@@ -25,8 +25,8 @@ The canonical SolanaPilot Registry is deployed and active on Solana Devnet:
 
 - Node.js 20+
 - Rust stable toolchain (`rustc --version`)
-- Solana CLI (`solana --version`, minimum 1.18+)
-- Anchor CLI (`anchor --version`, version 0.31.1)
+- Solana CLI / Agave (`solana --version`, 4.1.x; builds must be SBPF v3 for devnet)
+- Anchor CLI (`anchor --version`, version 1.2.2)
 
 ---
 

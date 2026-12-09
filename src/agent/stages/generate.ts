@@ -14,6 +14,7 @@ import type { LlmClient } from "../../ai/types";
 import { generateStructured } from "../../ai/structured";
 import { SkillLoader } from "../skills/loader";
 import type { PlanOutput } from "./plan";
+import { ANCHOR_TOOLCHAIN_RULES, ANCHOR_VERSION } from "../../core/toolchain";
 
 export const MAX_FILE_SIZE_BYTES = 1_000_000; // 1 MB
 export const MAX_TOTAL_FILES_BYTES = 5_000_000; // 5 MB
@@ -81,6 +82,10 @@ Respond with a JSON object adhering to this schema:
       "content": "// complete Rust source code"
     },
     {
+      "path": "programs/${input.plan.programName}/Cargo.toml",
+      "content": "..."
+    },
+    {
       "path": "Anchor.toml",
       "content": "..."
     }
@@ -91,7 +96,9 @@ Respond with a JSON object adhering to this schema:
 Rules:
 1. Every file path must be relative to the workspace root. Never use absolute paths or '..' traversal.
 2. Provide complete, fully compilable Anchor code. Do not leave placeholder comments.
-3. Use Anchor 0.30+ idioms, check all arithmetic, validate signers and mutability.`;
+3. Use Anchor ${ANCHOR_VERSION} idioms, check all arithmetic, validate signers and mutability.
+
+${ANCHOR_TOOLCHAIN_RULES}`;
 
   const result = await generateStructured(
     input.client,
