@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - P-001: chat Agent mode runs the agent pipeline (2026-12-09)
+
+### Changed
+- Extension: an Agent-mode workspace request ("create/generate/fix/update …") now runs the real
+  agent pipeline (PLAN → GENERATE → preview → WRITE → BUILD/FIX → TEST → REVIEW) instead of one
+  generate-and-write call. The chat's pipeline panel shows each stage, the model-call budget
+  (`budgets.maxSteps`, default 25), the `cargo check` output, review findings and a run receipt.
+  Files are still written only after the user approves the preview. Deploy is not started by these runs; it stays an explicit "deploy"
+  request. Running out of budget ends the run as "budget exhausted".
+- Extension: "Cancel run" now aborts the in-flight provider request (gateway and Gemini SDK
+  `abortSignal`; fetch-based providers already honoured the signal) and stops the pipeline before
+  its next stage; a cancelled request is never retried or sent to a fallback provider.
+
+### Removed
+- Extension: the single-shot workspace-update prompt and its JSON parser (`chat/handlers/parser.ts`).
+
+### Known gaps
+- The TEST stage validates generated tests but does not write them; the PLAN stage gets the
+  request text only (no workspace context), so edits to an existing program are planned as a
+  whole program. `cargo check` itself is not interrupted by a cancel (the run stops after it).
+
+---
+
 ## [Unreleased] - Phase 8 (2026-11-18 .. 2026-12-09)
 
 Fixes for the external review (`docs/review/external-review-2026-11-18.md`), each proven in a real

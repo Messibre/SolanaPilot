@@ -1,34 +1,41 @@
 import { callAI } from "../../aiClient";
+import { RunCancelledError } from "../../core/errors";
 import { getWorkspaceRoot } from "../../fileWriter";
 import type { HistoryStore } from "../history";
 import type { WebviewOutgoingMessage } from "../protocol";
 import type { ChatMode } from "../types";
-import {
-  handleDeployRequest,
-  isDeployRequest,
-  shouldMentionDeployFollowUp,
-} from "./deploy";
-import { parseWorkspaceUpdateResponse } from "./parser";
+import { runAgentPipeline, type AgentRunDeps, type RunResult } from "./agentRun";
+import { handleDeployRequest, isDeployRequest } from "./deploy";
 import type { PreviewManager } from "./preview";
-import {
-  buildModePrompt,
-  buildWorkspaceActionPrompt,
-  isWorkspaceChangeRequest,
-} from "./prompts";
+import { buildModePrompt, isWorkspaceChangeRequest } from "./prompts";
 
+/** Everything one chat run needs from the panel. */
+export interface ChatRunContext {
+  history: HistoryStore;
+  previewManager: PreviewManager;
+  buildContext: () => Promise<string>;
+  createNonce: () => string;
+  send: (msg: WebviewOutgoingMessage) => void;
+  /** Aborted by "Cancel run"; cancels the in-flight provider request. */
+  signal?: AbortSignal;
+  /** Builds the agent pipeline's model client, budgets and process runner for this run. */
+  agentDeps: () => AgentRunDeps;
+}
+
+/**
+ * Handles one ask/rerun message. Returns the run result for Agent-mode pipeline runs and for
+ * cancelled replies; undefined means the panel derives the outcome from the messages it saw.
+ */
 export async function handleChatMessage(
   userMessage: string,
   mode: ChatMode,
   recordUserMessage: boolean,
-  history: HistoryStore,
-  previewManager: PreviewManager,
-  buildContext: () => Promise<string>,
-  createNonce: () => string,
-  sendMessage: (msg: WebviewOutgoingMessage) => void,
-): Promise<void> {
+  ctx: ChatRunContext,
+): Promise<RunResult | undefined> {
+  const { history, send: sendMessage } = ctx;
   const normalizedMessage = userMessage.trim();
   if (!normalizedMessage) {
-    return;
+    return undefined;
   }
 
   sendMessage({
@@ -69,46 +76,31 @@ export async function handleChatMessage(
       originalPrompt: normalizedMessage,
       mode: "ask",
     });
-    return;
+    return undefined;
   }
 
   if (mode === "agent" && isDeployRequest(normalizedMessage)) {
     await handleDeployRequest(normalizedMessage, history, sendMessage);
-    return;
+    return undefined;
   }
 
   if (mode === "agent" && isWorkspaceChangeRequest(normalizedMessage)) {
-    await handleAgentWorkspaceAction(
-      normalizedMessage,
-      history,
-      previewManager,
-      buildContext,
-      createNonce,
-      sendMessage,
-    );
-    return;
+    return handleAgentWorkspaceAction(normalizedMessage, ctx);
   }
 
-  await handleConversationalReply(
-    normalizedMessage,
-    mode,
-    history,
-    buildContext,
-    sendMessage,
-  );
+  return handleConversationalReply(normalizedMessage, mode, ctx);
 }
 
 async function handleConversationalReply(
   userMessage: string,
   mode: ChatMode,
-  history: HistoryStore,
-  buildContext: () => Promise<string>,
-  sendMessage: (msg: WebviewOutgoingMessage) => void,
-): Promise<void> {
+  ctx: ChatRunContext,
+): Promise<RunResult | undefined> {
+  const { history, send: sendMessage } = ctx;
   try {
-    const fullContext = await buildContext();
+    const fullContext = await ctx.buildContext();
     const prompt = buildModePrompt(userMessage, mode);
-    const aiResponse = await callAI(prompt, fullContext, false);
+    const aiResponse = await callAI(prompt, fullContext, false, ctx.signal);
 
     history.push({
       role: "assistant",
@@ -122,6 +114,9 @@ async function handleConversationalReply(
       mode,
     });
   } catch (error) {
+    if (error instanceof RunCancelledError) {
+      return { outcome: "cancelled" };
+    }
     const errorMessage =
       error instanceof Error
         ? error.message
@@ -131,108 +126,29 @@ async function handleConversationalReply(
       text: errorMessage,
     });
   }
+  return undefined;
 }
 
 async function handleAgentWorkspaceAction(
   userMessage: string,
-  history: HistoryStore,
-  previewManager: PreviewManager,
-  buildContext: () => Promise<string>,
-  createNonce: () => string,
-  sendMessage: (msg: WebviewOutgoingMessage) => void,
-): Promise<void> {
+  ctx: ChatRunContext,
+): Promise<RunResult> {
   const workspaceRoot = getWorkspaceRoot();
   if (!workspaceRoot) {
     const errorMessage =
       "Open a workspace folder first so Agent mode has somewhere to write files.";
-    history.push({
-      role: "assistant",
-      content: errorMessage,
-      mode: "agent",
-    });
-    sendMessage({ type: "error", text: errorMessage });
-    return;
+    ctx.history.push({ role: "assistant", content: errorMessage, mode: "agent" });
+    ctx.send({ type: "error", text: errorMessage });
+    return { outcome: "failed" };
   }
 
-  try {
-    const fullContext = await buildContext();
-    const agentPrompt = buildWorkspaceActionPrompt(userMessage);
-    const rawResponse = await callAI(agentPrompt, fullContext, true);
-    const parsed = parseWorkspaceUpdateResponse(rawResponse);
-
-    if (!parsed.files || parsed.files.length === 0) {
-      throw new Error("Agent mode did not return any files to write.");
-    }
-
-    const confirmed = await previewManager.requestWorkspacePreview(
-      workspaceRoot,
-      parsed,
-      createNonce,
-      sendMessage,
-    );
-    if (!confirmed) {
-      const pendingError = previewManager.getPendingError();
-      if (pendingError) {
-        throw new Error(pendingError);
-      }
-
-      const cancelled = "Agent mode preview cancelled before writing any files.";
-      history.push({
-        role: "assistant",
-        content: cancelled,
-        mode: "agent",
-      });
-      sendMessage({
-        type: "response",
-        text: cancelled,
-        mode: "agent",
-      });
-      return;
-    }
-
-    const summaryLines = [
-      parsed.summary || `Updated ${parsed.files.length} workspace file(s).`,
-      "",
-      "Files written:",
-      ...parsed.files.map((file) => `- ${file.path}`),
-    ];
-
-    if (parsed.notes && parsed.notes.length > 0) {
-      summaryLines.push("", "Notes:", ...parsed.notes.map((note) => `- ${note}`));
-    }
-
-    if (shouldMentionDeployFollowUp(userMessage)) {
-      summaryLines.push(
-        "",
-        "If you want the devnet deploy next, ask me to deploy in Agent mode.",
-      );
-    }
-
-    const responseText = summaryLines.join("\n");
-    history.push({
-      role: "assistant",
-      content: responseText,
-      mode: "agent",
-    });
-
-    sendMessage({
-      type: "response",
-      text: responseText,
-      mode: "agent",
-    });
-  } catch (error) {
-    const errorMessage =
-      error instanceof Error
-        ? error.message
-        : "Agent mode failed to update the workspace.";
-    history.push({
-      role: "assistant",
-      content: errorMessage,
-      mode: "agent",
-    });
-    sendMessage({
-      type: "error",
-      text: errorMessage,
-    });
-  }
+  return runAgentPipeline({
+    userMessage,
+    workspaceRoot,
+    history: ctx.history,
+    previewManager: ctx.previewManager,
+    createNonce: ctx.createNonce,
+    send: ctx.send,
+    deps: { ...ctx.agentDeps(), signal: ctx.signal },
+  });
 }

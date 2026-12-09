@@ -2,34 +2,26 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import {
-  openFileInEditor,
-  resolveWorkspacePath,
-  writeFilesToWorkspace,
-} from "../../fileWriter";
 import type { PendingWorkspacePreview, WorkspaceUpdateResponse } from "../types";
 import type { WebviewOutgoingMessage } from "../protocol";
 
+/**
+ * Shows generated files in the webview and waits for the user's write/cancel choice. It never
+ * writes: the agent pipeline's WRITE stage writes the approved files (path-guarded).
+ */
 export class PreviewManager {
   private pending: PendingWorkspacePreview | undefined;
-  private pendingError: string | undefined;
 
   /** Cancels a preview that is waiting for the user's choice (used by "Cancel run"). */
   public cancelPending(): boolean {
     const pending = this.pending;
     if (!pending) return false;
     this.pending = undefined;
-    this.pendingError = undefined;
     pending.resolve(false);
     return true;
   }
 
-  public getPendingError(): string | undefined {
-    const err = this.pendingError;
-    this.pendingError = undefined;
-    return err;
-  }
-
+  /** Shows the files and resolves true when the user chooses "write", false on cancel. */
   public async requestWorkspacePreview(
     workspaceRoot: string,
     parsed: WorkspaceUpdateResponse,
@@ -58,55 +50,18 @@ export class PreviewManager {
         previewId,
         workspaceRoot,
         files,
-        parsed,
         resolve,
       };
     });
   }
 
-  public async handleChoice(
-    previewId: string,
-    choice: "write" | "cancel",
-    sendMessage: (msg: WebviewOutgoingMessage) => void,
-  ): Promise<void> {
+  public handleChoice(previewId: string, choice: "write" | "cancel"): void {
     const pending = this.pending;
     if (!pending || pending.previewId !== previewId) {
       return;
     }
-
-    if (choice === "cancel") {
-      this.pending = undefined;
-      this.pendingError = undefined;
-      pending.resolve(false);
-      return;
-    }
-
-    try {
-      const writeSucceeded = await writeFilesToWorkspace(pending.files, {
-        silent: true,
-      });
-      if (!writeSucceeded) {
-        throw new Error("SolanaPilot could not write the requested files.");
-      }
-
-      if (pending.parsed.openFile) {
-        const safeOpenPath = resolveWorkspacePath(
-          pending.workspaceRoot,
-          pending.parsed.openFile,
-        );
-        await openFileInEditor(safeOpenPath);
-      }
-
-      this.pending = undefined;
-      this.pendingError = undefined;
-      pending.resolve(true);
-    } catch (error) {
-      this.pending = undefined;
-      this.pendingError =
-        error instanceof Error ? error.message : "Failed to write workspace files.";
-      pending.resolve(false);
-      sendMessage({ type: "error", text: this.pendingError });
-    }
+    this.pending = undefined;
+    pending.resolve(choice === "write");
   }
 
   public async handleDiff(previewId: string): Promise<void> {

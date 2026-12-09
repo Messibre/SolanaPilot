@@ -1,6 +1,8 @@
 import * as path from "path";
 import * as vscode from "vscode";
+import { createChatLlmClient, getAgentBudgets } from "../aiClient";
 import { buildWorkspaceContext } from "../contextBuilder";
+import type { AgentRunDeps, RunResult } from "./handlers/agentRun";
 import { handleChatMessage } from "./handlers/ask";
 import { handleShowDraft } from "./handlers/draft";
 import { handleInsertCode } from "./handlers/insertCode";
@@ -13,6 +15,15 @@ import {
   type WebviewOutgoingMessage,
 } from "./protocol";
 
+/** Host dependencies of the panel; tests inject a scripted model client and process runner. */
+export interface ChatPanelDeps {
+  agentDeps: () => AgentRunDeps;
+}
+
+const defaultDeps: ChatPanelDeps = {
+  agentDeps: () => ({ client: createChatLlmClient(), budgets: getAgentBudgets() }),
+};
+
 export class ChatPanel {
   private panel: vscode.WebviewPanel;
   private readonly history: HistoryStore;
@@ -21,8 +32,13 @@ export class ChatPanel {
   /** Incremented per run and on cancel: results of a cancelled run are dropped, not shown. */
   private runToken = 0;
   private runInFlight = false;
+  /** Aborts the in-flight run's provider request (and stops the agent pipeline) on "Cancel run". */
+  private runAbort: AbortController | undefined;
 
-  private constructor(private readonly context: vscode.ExtensionContext) {
+  private constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly deps: ChatPanelDeps,
+  ) {
     this.history = new HistoryStore(() => {
       const config = vscode.workspace.getConfiguration("solanaPilot");
       return config.get<number>("maxHistoryMessages", 10);
@@ -68,13 +84,16 @@ export class ChatPanel {
     });
   }
 
-  public static createOrShow(context: vscode.ExtensionContext): ChatPanel {
+  public static createOrShow(
+    context: vscode.ExtensionContext,
+    deps: ChatPanelDeps = defaultDeps,
+  ): ChatPanel {
     if (ChatPanel.instance) {
       ChatPanel.instance.panel.reveal(vscode.ViewColumn.Beside);
       return ChatPanel.instance;
     }
 
-    ChatPanel.instance = new ChatPanel(context);
+    ChatPanel.instance = new ChatPanel(context, deps);
     return ChatPanel.instance;
   }
 
@@ -99,18 +118,22 @@ export class ChatPanel {
         const runMessenger = () => {
           const token = ++this.runToken;
           this.runInFlight = true;
+          const abort = new AbortController();
+          this.runAbort = abort;
           let failed = false;
           const send = (msg: WebviewOutgoingMessage) => {
             if (token !== this.runToken) return; // run was cancelled: drop late results
             if (msg.type === "error") failed = true;
             this.sendToWebview(msg);
           };
-          const finish = () => {
+          const finish = (result: RunResult | undefined) => {
             if (token !== this.runToken) return;
             this.runInFlight = false;
-            this.sendToWebview({ type: "runEnded", outcome: failed ? "failed" : "done" });
+            this.runAbort = undefined;
+            const outcome = result?.outcome ?? (failed ? "failed" : "done");
+            this.sendToWebview({ type: "runEnded", outcome, text: result?.text });
           };
-          return { send, finish };
+          return { send, finish, signal: abort.signal };
         };
         const buildContext = () => this.buildChatContext();
         const createNonce = () => this.createNonce();
@@ -128,17 +151,21 @@ export class ChatPanel {
           case "ask":
           case "rerun": {
             const run = runMessenger();
-            await handleChatMessage(
+            const result = await handleChatMessage(
               message.text,
               message.mode,
               message.type === "ask",
-              this.history,
-              this.previewManager,
-              buildContext,
-              createNonce,
-              run.send,
+              {
+                history: this.history,
+                previewManager: this.previewManager,
+                buildContext,
+                createNonce,
+                send: run.send,
+                signal: run.signal,
+                agentDeps: this.deps.agentDeps,
+              },
             );
-            run.finish();
+            run.finish(result);
             break;
           }
           case "showDraft":
@@ -153,11 +180,7 @@ export class ChatPanel {
             await handleInsertCode(message.code, sendMessage);
             break;
           case "workspacePreviewChoice":
-            await this.previewManager.handleChoice(
-              message.previewId,
-              message.choice,
-              sendMessage,
-            );
+            this.previewManager.handleChoice(message.previewId, message.choice);
             break;
           case "workspacePreviewDiff":
             await this.previewManager.handleDiff(message.previewId);
@@ -214,13 +237,15 @@ export class ChatPanel {
   }
 
   /**
-   * Cancels the current run from the user's point of view: a pending file preview is cancelled and any
-   * later result of the in-flight AI call is discarded (the provider request itself is not aborted).
+   * Cancels the current run: aborts the in-flight provider request (which also stops the agent
+   * pipeline before its next stage), cancels a pending file preview, and drops any late result.
    */
   private cancelRun(): void {
     if (!this.runInFlight) return;
     this.runToken++;
     this.runInFlight = false;
+    this.runAbort?.abort();
+    this.runAbort = undefined;
     this.previewManager.cancelPending();
     this.sendToWebview({ type: "runEnded", outcome: "cancelled", text: "Run cancelled." });
   }

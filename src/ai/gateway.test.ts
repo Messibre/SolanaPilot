@@ -8,6 +8,7 @@ import {
   ProviderError,
   ProviderTimeoutError,
   ProviderRateLimitedError,
+  RunCancelledError,
 } from "../core/errors";
 
 function createMockClient(
@@ -253,5 +254,61 @@ describe("ai/gateway - LlmGateway", () => {
     ).rejects.toThrow(AuthError);
 
     expect(anthropicClient.generate).not.toHaveBeenCalled();
+  });
+
+  describe("cancellation via request.signal", () => {
+    /** A provider request that only ends when its own signal aborts (like fetch does). */
+    const hangingClient = (id: "mock" | "ollama", seen: AbortSignal[]) =>
+      createMockClient(id, (req) => {
+        if (req.signal) seen.push(req.signal);
+        return new Promise<LlmResult>((_, reject) => {
+          req.signal?.addEventListener("abort", () => {
+            const err = new Error("This operation was aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        });
+      });
+
+    it("aborts the in-flight provider request and rejects with RunCancelledError, no retry or fallback", async () => {
+      const config = loadConfig({ provider: "mock", fallbackOrder: ["mock", "ollama"] });
+      const seen: AbortSignal[] = [];
+      const primary = hangingClient("mock", seen);
+      const fallback = hangingClient("ollama", []);
+      const sleepFn = vi.fn(async () => {});
+      const gateway = new LlmGateway({
+        config,
+        clientFactory: (id) => (id === "mock" ? primary : fallback),
+        sleepFn,
+        timeoutMs: 60_000,
+      });
+      const controller = new AbortController();
+
+      const pending = gateway.generate({
+        messages: [{ role: "user", content: "hi" }],
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      controller.abort();
+
+      await expect(pending).rejects.toBeInstanceOf(RunCancelledError);
+      expect(seen[0].aborted).toBe(true);
+      expect(primary.generate).toHaveBeenCalledTimes(1);
+      expect(fallback.generate).not.toHaveBeenCalled();
+      expect(sleepFn).not.toHaveBeenCalled();
+    });
+
+    it("does not call the provider when the signal is already aborted", async () => {
+      const config = loadConfig({ provider: "mock" });
+      const client = hangingClient("mock", []);
+      const gateway = new LlmGateway({ config, clientFactory: () => client });
+      const controller = new AbortController();
+      controller.abort();
+
+      await expect(
+        gateway.generate({ messages: [{ role: "user", content: "hi" }], signal: controller.signal })
+      ).rejects.toBeInstanceOf(RunCancelledError);
+      expect(client.generate).not.toHaveBeenCalled();
+    });
   });
 });

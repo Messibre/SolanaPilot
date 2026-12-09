@@ -152,4 +152,31 @@ describe("ai/providers/gemini - GeminiClient", () => {
       client.generate({ messages: [{ role: "user", content: "test" }] })
     ).rejects.toThrow(DomainRefusalError);
   });
+
+  it("passes req.signal to the HTTP request so a cancelled run aborts it", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const hangingFetch = vi.fn().mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          requestSignal = init?.signal ?? undefined;
+          requestSignal?.addEventListener("abort", () => {
+            const err = new Error("This operation was aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })
+    ) as unknown as typeof fetch;
+    const client = new GeminiClient({ apiKey: "test-api-key", fetchFn: hangingFetch });
+    const controller = new AbortController();
+
+    const pending = client.generate({
+      messages: [{ role: "user", content: "build escrow" }],
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(requestSignal).toBeDefined());
+    controller.abort();
+
+    await expect(pending).rejects.toThrow();
+    expect(requestSignal?.aborted).toBe(true);
+  });
 });

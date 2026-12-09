@@ -111,9 +111,9 @@ export type RunOutcome = "done" | "cancelled" | "failed" | "budget_exhausted";
  * Messages the extension sends to the webview. The webview validates every field itself and ignores
  * unknown types (it must survive a malformed or hostile message).
  *
- * Pipeline events (pipelineStage, budget, buildLog, reviewFindings, receipt) are rendered by the
- * webview, but the chat's Agent mode does not run the staged PipelineMachine yet, so the extension
- * does not emit them today; the pipeline panel stays hidden until one arrives (see taskslist P-001).
+ * Pipeline events (pipelineStage, budget, buildLog, reviewFindings, receipt) are emitted by an
+ * Agent-mode workspace run (handlers/agentRun.ts drives the real PipelineMachine); the webview's
+ * pipeline panel stays hidden until the first one arrives.
  */
 export interface WebviewOutgoingMessage {
   type:

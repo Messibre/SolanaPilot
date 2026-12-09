@@ -10,6 +10,7 @@ import {
   classify,
   ConfigError,
   ProviderTimeoutError,
+  RunCancelledError,
   SolanaPilotError,
 } from "../core/errors";
 import { redact } from "../security/redact";
@@ -161,7 +162,8 @@ export class LlmGateway {
         const result = await this.executeWithTimeout(
           (signal) => client.generate({ ...request, signal }),
           timeoutMs,
-          client.id
+          client.id,
+          request.signal
         );
         const latencyMs = Date.now() - startTime;
         return {
@@ -170,6 +172,10 @@ export class LlmGateway {
           provider: client.id,
         };
       } catch (err: unknown) {
+        // A cancelled run surfaces as an abort error from the provider; never retry or fall back on it.
+        if (request.signal?.aborted) {
+          throw err instanceof RunCancelledError ? err : new RunCancelledError(undefined, err);
+        }
         const classified = classify(err);
         lastErr = classified;
 
@@ -188,13 +194,30 @@ export class LlmGateway {
     throw lastErr;
   }
 
+  /**
+   * Runs fn with a signal that aborts on timeout (ProviderTimeoutError) or when the caller's
+   * `external` signal aborts (RunCancelledError), so "Cancel run" stops the in-flight HTTP request.
+   */
   private async executeWithTimeout<T>(
     fn: (signal: AbortSignal) => Promise<T>,
     timeoutMs: number,
-    providerId: ProviderId
+    providerId: ProviderId,
+    external?: AbortSignal
   ): Promise<T> {
+    if (external?.aborted) {
+      throw new RunCancelledError();
+    }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onExternalAbort: (() => void) | undefined;
+
+    const cancelPromise = new Promise<never>((_, reject) => {
+      onExternalAbort = () => {
+        controller.abort();
+        reject(new RunCancelledError());
+      };
+      external?.addEventListener("abort", onExternalAbort, { once: true });
+    });
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -208,10 +231,13 @@ export class LlmGateway {
     });
 
     try {
-      return await Promise.race([fn(controller.signal), timeoutPromise]);
+      return await Promise.race([fn(controller.signal), timeoutPromise, cancelPromise]);
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer);
+      }
+      if (onExternalAbort) {
+        external?.removeEventListener("abort", onExternalAbort);
       }
     }
   }

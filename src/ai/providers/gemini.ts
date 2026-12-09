@@ -128,6 +128,10 @@ export class GeminiClient implements LlmClient {
     if (req.maxTokens !== undefined) {
       genConfig.maxOutputTokens = req.maxTokens;
     }
+    if (req.signal) {
+      // GenerateContentConfig.abortSignal (@google/genai): lets timeout and "Cancel run" stop the request.
+      genConfig.abortSignal = req.signal;
+    }
 
     try {
       const ai = await this.getAi();

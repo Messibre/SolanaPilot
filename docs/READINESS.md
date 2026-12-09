@@ -54,8 +54,8 @@ unlinks on a remote database returned 500 (P2028) instead of a clean answer (06a
 - No devnet end-to-end run (register a program on devnet, see it in the explorer).
 - Real GitHub OAuth sign-in and GitHub linking with a real OAuth app.
 - Offline build with the network actually disabled (only the build-output check ran).
-- Chat Agent mode does not drive the pipeline panel (P-001); cancelling a run does not abort the
-  provider request.
+- Chat Agent mode pipeline (P-001, done): proven with the mock provider and a fake `cargo` in
+  `src/chat/panel.test.ts`, not yet with a real provider and a real `cargo check` in VS Code.
 - Rate limiting is in-memory per server instance (swap point documented).
 - At 390 px the registry tables scroll sideways inside their card with no visual hint.
 - `anchor test` on Windows only with `--skip-build` (GAP-03 below).

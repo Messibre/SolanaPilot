@@ -11,10 +11,11 @@ import { AnthropicClient } from "./ai/providers/anthropic";
 import { OpenAiCompatibleClient } from "./ai/providers/openaiCompatible";
 import { OllamaClient } from "./ai/providers/ollama";
 import { MockLlmClient } from "./ai/providers/mock";
-import { loadConfig } from "./core/config";
+import { loadConfig, type BudgetsConfig, type SolanaPilotConfig } from "./core/config";
 import { SOLANA_SYSTEM_PROMPT } from "./systemPrompt";
 import { BudgetTracker } from "./agent/budget";
 import type { ProviderId } from "./core/validation";
+import type { LlmClient, LlmRequest, LlmResult } from "./ai/types";
 
 const budgetTracker = new BudgetTracker({ maxCallsPerHour: 50 });
 
@@ -58,13 +59,8 @@ function truncateContext(context: string): string {
   );
 }
 
-export async function callAI(
-  userMessage: string,
-  workspaceContext: string,
-  expectJSON = false
-): Promise<string> {
-  budgetTracker.recordCall();
-
+/** The current solanaPilot.* settings (provider, model) as a validated config. */
+function readConfig(): SolanaPilotConfig {
   const vsConfig = vscode.workspace.getConfiguration("solanaPilot");
   const rawConfig: Record<string, unknown> = {};
 
@@ -74,7 +70,10 @@ export async function callAI(
   const model = vsConfig.get<string>("model");
   if (model) rawConfig.model = model;
 
-  const config = loadConfig(rawConfig);
+  return loadConfig(rawConfig);
+}
+
+function createGateway(config: SolanaPilotConfig): LlmGateway {
   const secretResolver = async (keyOrProvider: string): Promise<string | undefined> => {
     return (
       process.env[keyOrProvider] ??
@@ -83,11 +82,50 @@ export async function callAI(
     );
   };
 
-  const gateway = new LlmGateway({
+  return new LlmGateway({
     config,
     secrets: secretResolver,
     clientFactory: defaultFactory,
   });
+}
+
+/** Step/token/time budget the chat's agent run is held to (config defaults). */
+export function getAgentBudgets(): BudgetsConfig {
+  return readConfig().budgets;
+}
+
+/**
+ * An LlmClient for the agent pipeline that goes through the gateway (timeouts, retries, fallback,
+ * hourly call cap) with the current provider settings. `req.signal` aborts the in-flight request.
+ */
+export function createChatLlmClient(): LlmClient {
+  return {
+    id: readConfig().provider,
+    async generate(req: LlmRequest): Promise<LlmResult> {
+      budgetTracker.recordCall();
+      const config = readConfig();
+      return createGateway(config).generate({ ...req, model: req.model ?? config.model });
+    },
+    async healthCheck(): Promise<void> {
+      // The gateway resolves credentials and reports provider failures on the first generate call.
+    },
+  };
+}
+
+/**
+ * Single-shot chat completion with the SolanaPilot system prompt. Aborting `signal` cancels the
+ * provider request and rejects with RunCancelledError.
+ */
+export async function callAI(
+  userMessage: string,
+  workspaceContext: string,
+  expectJSON = false,
+  signal?: AbortSignal
+): Promise<string> {
+  budgetTracker.recordCall();
+
+  const config = readConfig();
+  const gateway = createGateway(config);
 
   const truncated = truncateContext(workspaceContext || "");
   const systemPrompt = SOLANA_SYSTEM_PROMPT.replace(
@@ -100,6 +138,7 @@ export async function callAI(
     system: systemPrompt,
     messages: [{ role: "user", content: userMessage }],
     jsonMode: expectJSON,
+    signal,
   });
 
   if (!result.text || result.text.trim() === "") {

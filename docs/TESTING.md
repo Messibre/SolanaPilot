@@ -93,8 +93,11 @@ error → fix → test → review → confirm deploy → done), cancel, error de
 provider/model switch, Insert acknowledgement (no echo), and untrusted messages (unknown type,
 oversize text, malformed preview, HTML in text). Screenshots: `docs/release/screens/webview-*.png`.
 
-Note: the extension's Agent mode does not emit pipeline events yet (see taskslist P-001), so the
-pipeline panel is hidden in real use until it does; the replay proves the webview side.
+The extension side of these events is tested in `src/chat/panel.test.ts` (vitest): a real
+`ChatPanel` behind a fake webview runs an Agent-mode request through the real pipeline with the
+scripted mock provider, a fake `cargo` and a temp workspace, and asserts the exact event sequence
+(stages, budget, build log, findings, receipt, runEnded), the preview-decline path, budget
+exhaustion, and that "Cancel run" aborts the in-flight provider request.
 
 ## Extension host smoke test (root)
 

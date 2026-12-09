@@ -64,8 +64,8 @@ the human:
   round-trip and GitHub *linking* were tested with a fake GitHub profile only. Needs a GitHub OAuth app.
 - **Offline build with the network unplugged not run**; only the build output was checked for Google
   Fonts URLs.
-- **P-001 (taskslist proposals):** chat Agent mode does not drive the webview pipeline panel; cancel
-  does not abort the in-flight provider request.
+- **P-001 (taskslist proposals):** done (see `checkup.md` log). Not yet run with a real provider and
+  a real `cargo check` inside VS Code; only the mock provider + fake `cargo` test covers it.
 - **Mobile tables:** at 390 px the registry/My Programs tables scroll sideways inside their card with no
   visual hint (screenshots t092-*-mobile). Design decision for the human (cards vs. table).
 - **Environment:** Docker Desktop on this 8 GB machine repeatedly hung, so the E2E test database is now
