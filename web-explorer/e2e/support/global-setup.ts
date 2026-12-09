@@ -15,6 +15,24 @@ export async function wipeTestSchema(): Promise<void> {
 
 /** Applies the committed migrations to the test database with the real `npm run db:deploy`. */
 export function deployTestSchema(): void {
+  // A hosted test DB can drop a connection while waking up; one failed deploy would leave the shared
+  // schema empty and fail every later scenario, so retry a few times before giving up.
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      deployOnce();
+      return;
+    } catch (err) {
+      lastError = err;
+      process.stderr.write(`[e2e] db:deploy attempt ${attempt} failed; retrying
+`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000 * attempt);
+    }
+  }
+  throw lastError;
+}
+
+function deployOnce(): void {
   const npmCli = process.env.npm_execpath;
   const cmd = npmCli ? process.execPath : process.platform === "win32" ? "npm.cmd" : "npm";
   const args = npmCli ? [npmCli, "run", "db:deploy", "--silent"] : ["run", "db:deploy", "--silent"];

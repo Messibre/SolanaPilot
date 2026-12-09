@@ -54,7 +54,21 @@ export function testDatabaseUrl(): string {
   if (real && real === url) {
     throw new Error("BLOCKED: DATABASE_URL_TEST equals DATABASE_URL. Tests wipe tables; use a separate database.");
   }
-  return url;
+  return withConnectTimeout(url);
+}
+
+/**
+ * Hosted test databases (e.g. Neon) suspend when idle and need several seconds to wake; Prisma's
+ * default 5 s connect timeout then fails with P1001. Add connect_timeout=30 unless the URL sets one.
+ */
+function withConnectTimeout(url: string): string {
+  try {
+    const u = new URL(url);
+    if (!u.searchParams.has("connect_timeout")) u.searchParams.set("connect_timeout", "30");
+    return u.toString();
+  } catch {
+    return url;
+  }
 }
 
 /** Environment for `next build`/`next start` and the mock RPC. Test-only values, never real secrets. */
