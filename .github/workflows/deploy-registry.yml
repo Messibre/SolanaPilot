@@ -13,6 +13,8 @@ on:
     paths:
       - "programs/**"
       - "Anchor.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "idl/**"
       - "web-explorer/lib/idl.json"
       - "scripts/check-idl-sync.mjs"
@@ -22,6 +24,8 @@ on:
     paths:
       - "programs/**"
       - "Anchor.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "idl/**"
       - "web-explorer/lib/idl.json"
       - "scripts/check-idl-sync.mjs"
@@ -139,7 +143,8 @@ jobs:
           npm ci --no-audit --no-fund
           mkdir -p ~/.config/solana
           solana-keygen new --no-bip39-passphrase --silent --force -o ~/.config/solana/id.json >/dev/null
-          anchor test --skip-build
+          # Anchor 1.x defaults to the Surfpool validator; use Agave's solana-test-validator (installed above).
+          anchor test --skip-build --validator legacy
 
       - name: Built IDL matches the committed IDL
         run: node scripts/compare-built-idl.mjs "target/idl/${PROGRAM_NAME}.json" "idl/${PROGRAM_NAME}.json" "$PROGRAM_ID"
