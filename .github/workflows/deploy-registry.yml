@@ -97,31 +97,13 @@ jobs:
       - name: anchor build
         run: anchor build --program-name "$PROGRAM_NAME"
 
-      - name: Built IDL matches the committed IDL
-        run: |
-          node -e '
-            const fs = require("fs"), { isDeepStrictEqual } = require("util");
-            const name = process.env.PROGRAM_NAME;
-            const built = JSON.parse(fs.readFileSync(`target/idl/${name}.json`, "utf8"));
-            const committed = JSON.parse(fs.readFileSync(`idl/${name}.json`, "utf8"));
-            if (built.address !== process.env.PROGRAM_ID) {
-              console.log(`::error::built IDL address ${built.address} != PROGRAM_ID ${process.env.PROGRAM_ID}`); process.exit(1);
-            }
-            const bad = ["address", "instructions", "accounts", "events", "errors", "types"]
-              .filter((k) => !isDeepStrictEqual(built[k] ?? null, committed[k] ?? null));
-            if (bad.length) {
-              console.log(`::error::idl/${name}.json is stale (${bad.join(", ")}); copy target/idl/${name}.json to idl/ and web-explorer/lib/idl.json`);
-              process.exit(1);
-            }
-            console.log("built IDL matches idl/");
-          '
-
       - name: Record build hash
         run: |
           SO="target/deploy/${PROGRAM_NAME}.so"
           test -f "$SO" || { echo "::error::$SO not found after anchor build"; exit 1; }
           echo "Built \`${PROGRAM_NAME}.so\`: $(stat -c%s "$SO") bytes, sha256 \`$(sha256sum "$SO" | cut -c1-64)\`" >> "$GITHUB_STEP_SUMMARY"
 
+      # Uploaded before the IDL check so a mismatch can be inspected (download the artifact).
       - uses: actions/upload-artifact@v4
         with:
           name: registry-program
@@ -130,6 +112,9 @@ jobs:
             target/idl/${{ env.PROGRAM_NAME }}.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Built IDL matches the committed IDL
+        run: node scripts/compare-built-idl.mjs "target/idl/${PROGRAM_NAME}.json" "idl/${PROGRAM_NAME}.json" "$PROGRAM_ID"
 
   deploy:
     needs: build
