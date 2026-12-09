@@ -1,0 +1,173 @@
+# Go-live checklist: Vercel, VS Code, Marketplace
+
+Written 2026-12-09 for `feat/refactor`. Each step names who does it. Nothing here was done
+automatically: Vercel, GitHub OAuth, the Marketplace publisher and all keys belong to the owner.
+
+## 0. Devnet program and the deploy workflow
+
+**State on 2026-12-09.** Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
+- Its upgrade authority is `9K7gwEsQvuRAu7J5Rd6jo2VmhTPhtc8MZAv3D9fZWjG9`, your local Solana CLI wallet.
+- It was last deployed at slot 519298165.
+- Its bytes are **identical** to the local build in `target/deploy/`; this was checked by sha256.
+- `programs/registry/src` has not changed since that build (commit 4137796, 2026-11-06).
+- It holds 0 registered programs.
+
+**The old workflow never deployed.** It still showed green, for two reasons:
+- The image's `ENTRYPOINT` was already `bash -lc`, so the step's `/bin/bash -lc "…"` became an empty
+  shell that exited silently.
+- The image installed Solana 1.17 from the retired `release.solana.com`, with `|| true` hiding the
+  failure.
+
+The deploy step also generated a new, unfunded keypair on every run.
+
+**The new workflow** (`.github/workflows/deploy-registry.yml`, no Docker) runs two jobs:
+- **build:** runs on every push or PR that touches the program, IDL or workflow. It pins Agave
+  v2.1.21 and Anchor 0.31.0, runs `check-idl-sync` and `anchor build`, then checks that the built
+  IDL equals the committed `idl/` and that its address equals `HsgU4d…`. It uploads the `.so`
+  and IDL as artifacts.
+- **deploy:** runs on pushes to `main`/`deploy` and on manual runs, in a GitHub environment
+  named `devnet`. It:
+  1. Loads the keypair from a secret and checks that it is the program's upgrade authority.
+  2. Compares the on-chain bytes with the build, and **skips** the upgrade when they are equal.
+  3. Checks the SOL balance.
+  4. Extends the program account if the new build is larger.
+  5. Runs `solana program deploy --program-id HsgU4d…`, which upgrades the program at the same
+     address.
+  6. Dumps the program again and checks that the on-chain bytes equal the build.
+
+  Any problem fails the run with a message saying what to fix.
+
+The check step was dry-run against devnet on 2026-12-09 with your public address. It correctly
+reported "unchanged", "changed and 100 bytes larger" (balance 4.2 SOL, needs about 0.71) and "wrong
+key". The GitHub run itself has **not** run yet.
+
+**What you need to do (once):**
+1. In GitHub, go to repo → Settings → Secrets and variables → Actions → New repository secret, and
+   add **`DEVNET_DEPLOYER_KEYPAIR`**. Its value is the full contents of your wallet file
+   `~/.config/solana/id.json` (a JSON array of 64 numbers). This is a **private key**: paste it
+   only into GitHub's secret form, never into chat, a file in the repo, or a log. A devnet-only
+   wallet is safest. If this wallet also holds mainnet funds, move the upgrade authority to a new
+   devnet-only key first:
+   `solana program set-upgrade-authority HsgU4d… --new-upgrade-authority <new pubkey> --skip-new-upgrade-authority-signer-check --url devnet`.
+2. Optional: add a `DEVNET_RPC_URL` secret with a keyed devnet RPC (Helius, QuickNode). The public
+   endpoint can rate-limit dumps.
+3. Optional: under Settings → Environments → `devnet`, add yourself as a required reviewer, so
+   every devnet upgrade waits for your click.
+4. Run the workflow once from the Actions tab ("Run workflow" on `main`). Expect it to report
+   "On-chain program already equals this build" (assuming CI's build reproduces your local bytes).
+   If CI builds different bytes with the same source, the run will upgrade the program. That is
+   harmless, but the explorer's IDL must still match, and the build job checks that.
+
+## 1. Vercel (web explorer)
+
+**Project settings**
+- **Root Directory:** `web-explorer`. The framework, install and build commands come from
+  `web-explorer/vercel.json`.
+- **Node.js:** 20 or newer.
+- **Analytics:** go to Project → Analytics → Enable Web Analytics. The app loads the script by itself
+  when `VERCEL=1`. It is served from the same site, so the CSP needs no change.
+
+**Environment variables.** Set these for Production. Set them for Preview too, except as noted.
+
+| Variable | Value | Notes |
+|---|---|---|
+| `DATABASE_URL` | Neon **production** DB, pooled string (host contains `-pooler`), `?sslmode=require` | A new Neon database, **not** the E2E test DB, which tests wipe. Secret. |
+| `AUTH_SECRET` | output of `npx auth secret` (or 32 random bytes, base64) | Secret. Changing it signs everyone out. |
+| `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | from a GitHub OAuth app (see below) | Secret. |
+| `AUTH_URL` | `https://<your-domain>` | **Required in production.** Wallet sign-in messages must name this host. On Preview URLs wallet sign-in fails unless this matches the preview domain. |
+| `TRUST_PROXY` | `1` | Vercel sets `x-forwarded-for`, so rate limits key on the client IP. |
+| `SOLANA_RPC_URL` | a devnet RPC URL (Helius, QuickNode, …) or `https://api.devnet.solana.com` | Server-only. The public endpoint is rate-limited. Use a keyed URL for real traffic. |
+| `NEXT_PUBLIC_SOLANA_NETWORK` | `devnet` | Read at build time: redeploy after changing it. |
+| `NEXT_PUBLIC_SITE_URL` | `https://<your-domain>` | Read at build time. Without it, the canonical/OG links and the sitemap stay empty. |
+| `REGISTRY_CACHE_TTL_MS` | optional, default `30000` | |
+
+Do **not** set `DATABASE_URL_TEST`, `E2E_*` or any `NEXT_PUBLIC_*` secret on Vercel. The app refuses
+to start if a `NEXT_PUBLIC_` copy of a secret is set.
+
+**GitHub OAuth app.** Create it in GitHub → Settings → Developer settings → OAuth Apps.
+- Homepage URL: `https://<your-domain>`.
+- Callback URL: `https://<your-domain>/api/auth/callback/github`.
+
+**Database migrations.** Vercel builds do not run them. Run them once from your machine, with the
+Neon **direct** (non-pooled) string, and again whenever `prisma/migrations` changes:
+
+```powershell
+cd web-explorer; $env:DATABASE_URL = "<neon direct production url>"; npm run db:deploy; Remove-Item Env:DATABASE_URL
+```
+
+**Check after deploying**
+- `https://<domain>/api/health` should return `ok`.
+- `https://<domain>/api/ready` should return 200; it shows the database is reachable.
+- The home page lists programs, or shows the empty state while the registry has none.
+- `/robots.txt`, `/sitemap.xml`, `/llms.txt` and the share card all work. Test the card with any
+  Open Graph preview tool.
+- Sign in with GitHub, and with Phantom or Solflare on devnet.
+
+## 2. Try the extension in your own VS Code
+
+Option A, run from source:
+1. Open the repo root in VS Code.
+2. Run `npm ci`.
+3. Press **F5** to start an Extension Development Host window. Your local `.vscode/launch.json`
+   handles this, but `.vscode/` is git-ignored: on a fresh clone, choose "VS Code Extension
+   Development" when VS Code asks.
+
+Option B, install the packaged extension:
+
+```powershell
+npx vsce package
+```
+
+```powershell
+code --install-extension solanapilot-1.0.0.vsix
+```
+
+Then work through this list in the new window:
+1. Run `SolanaPilot: Set API Key` (the key goes into VS Code's secret storage), then
+   `SolanaPilot: Test Connection`.
+2. Open the chat with `Ctrl+Alt+S`. Ask a question and use Insert / Preview on a code block.
+3. Agent mode, with a real provider and a real `cargo` (Rust plus Anchor installed). This is the
+   one part of P-001 that has never been run for real. Check that the pipeline panel shows each
+   stage and that **Cancel run** stops it.
+4. Run `Generate Smart Contract`, then `Deploy to Devnet`. This needs the Solana CLI and a funded
+   devnet wallet. Afterwards the program should appear in the web explorer.
+
+## 3. Publish to the VS Code Marketplace
+
+1. **Publisher.** `package.json` says `"publisher": "solanapilot-dev"`. Create that publisher at
+   <https://marketplace.visualstudio.com/manage> while signed in with a Microsoft account. If the ID
+   is taken, change `publisher` in `package.json` to the one you get.
+2. **Token.** At <https://dev.azure.com> → User settings → Personal access tokens, create a token for
+   **All accessible organizations** with the scope **Marketplace → Manage**. Keep it out of the repo.
+3. **Log in and publish.** `vsce login` asks for the token in the terminal:
+
+```powershell
+npx vsce login solanapilot-dev
+```
+
+```powershell
+npx vsce publish
+```
+
+To bump the version as part of publishing, run `npx vsce publish minor` instead.
+
+4. **Before publishing, check:**
+   - `npx vsce ls` lists only `README.md`, `package.json`, `LICENSE`, `CHANGELOG.md`, `media/*`,
+     `assets/icon.png` and `out/extension.js`.
+   - The icon is a 256 px PNG. Until 2026-12-09 it was an empty file, which the Marketplace rejects.
+   - The README is the listing page, and its links must be absolute or resolvable from `repository`.
+   - Consider hiding the five `(Legacy)` `solanaCopilot.*` commands from the Command Palette before
+     the first public release.
+5. **Optional: Open VSX** (for VSCodium and Cursor). Run `npx ovsx publish` with a token from
+   open-vsx.org.
+
+## 4. Search engines and AI agents
+
+- `robots.txt` allows all crawlers, including AI agents, on public pages and on `/api/programs`. It
+  blocks `/api/`, `/profile` and `/programs`.
+- `/profile` and `/programs` also send `noindex`.
+- To keep AI **training** crawlers out while still allowing search, add rules for `GPTBot`,
+  `Google-Extended` and `CCBot` in `web-explorer/app/robots.ts`.
+- `/llms.txt` gives agents a short map of the site and the JSON API.
+- After the domain is live, submit `https://<domain>/sitemap.xml` in Google Search Console and Bing
+  Webmaster Tools. The owner does this step.

@@ -61,3 +61,11 @@ out/**
 # Media and assets
 !media/**
 !assets/**
+
+# Test harnesses and their output (not part of the extension)
+e2e-webview/**
+test-results/**
+.editorconfig
+.eslintrc.json
+.prettierrc
+.env.example

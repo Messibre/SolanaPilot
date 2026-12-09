@@ -29,7 +29,7 @@ export function Header() {
             aria-label="SolanaPilot home"
           >
             <Image
-              src="/images/logo.png"
+              src="/images/mark.svg"
               alt=""
               width={32}
               height={32}

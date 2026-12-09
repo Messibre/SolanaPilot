@@ -72,3 +72,11 @@ the human:
   a dedicated Neon database (`DATABASE_URL_TEST` in `web-explorer/.env.local`; `DATABASE_URL` lines
   there are commented out). Production builds on the G: drive took ~13 min (2-3 min on C:). The
   harness allows for it (20 min start-up, 90 s tests, 30 s expects, connect_timeout=30).
+
+## Devnet deploy workflow (found and fixed 2026-12-09)
+
+The old `deploy-registry.yml` passed without deploying. It is rewritten without Docker: it builds,
+checks the IDL, then upgrades `HsgU4d…` in place only when the bytes changed, and fails loudly on a
+missing key, the wrong key or low SOL. The devnet program already equals the current build.
+**Open:** the owner must add the `DEVNET_DEPLOYER_KEYPAIR` secret, then run the workflow once. The new
+workflow has not run on GitHub yet. Details: `docs/release/go-live.md` §0.
