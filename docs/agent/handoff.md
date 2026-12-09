@@ -1,3 +1,23 @@
+# STATUS (2026-12-09): Phase 8 complete — every task T-080..T-096 is [x]. Stopped; waiting for the human.
+
+- **Branch** `feat/refactor`, local commits only, nothing pushed.
+- **Clean-clone run** (`docs/release/clean-clone-run.md`): root verify 357, chat webview 16/16, VS Code
+  host smoke PASS, `anchor test` 18/18 (Localnet), web verify 94, **web E2E 63/63** on a dedicated
+  Neon test database.
+- **Review findings**: F-01..F-23 all fixed; evidence per finding in `docs/READINESS.md`
+  (F-13 and F-21 only partly verified, as stated there).
+- **Needs the human** (`BLOCKERS.md`): devnet end-to-end, a real GitHub OAuth app check, an offline
+  build with the network off, the mobile-table design choice, proposal P-001 (wire the agent engine
+  into the chat pipeline panel).
+- **Environment**: Docker Desktop hung repeatedly on this machine; the test DB is now Neon
+  (`DATABASE_URL_TEST` in `web-explorer/.env.local`, the `DATABASE_URL` lines there are commented out).
+  Builds on G: are slow (~13 min); a clone on C: builds in 2-3 min.
+- **Process deviations** (all stated in commit bodies): T-093 ran before T-092 while Docker was down;
+  several fixes outside the listed Scope where Done-when required them (e.g. `src/extension.ts` in
+  T-094, `app/globals.css` in T-086, `web-explorer/package.json` postinstall in T-096).
+
+---
+
 # SolanaPilot Handoff — Phase 8 snapshot (after T-089)
 
 - **Date (UTC)**: 2026-11-19 02:40

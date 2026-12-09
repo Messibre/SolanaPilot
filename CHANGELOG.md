@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - Phase 8 (2026-11-18 .. 2026-12-09)
+
+Fixes for the external review (`docs/review/external-review-2026-11-18.md`), each proven in a real
+browser; per-finding evidence in `docs/READINESS.md`.
+
+### Fixed
+- Web: sign-in from the UI (GitHub + Solana wallets) through the real Auth.js endpoints; session guard
+  validates the JWT; SIWS domain from `AUTH_URL`; no in-memory nonce fallback; one bounded rate limiter.
+- Web: registry decoding from the IDL with per-account errors; chain reads moved to the server;
+  My Programs, honest Activity feed, programs on Profile; atomic unlink, 409 on link conflicts,
+  GitHub linking to the current user.
+- Web: committed Prisma migrations (`db:deploy`), `prisma generate` on install, type-checked builds,
+  nonce CSP from one source, local OFL fonts, AA contrast, 44 px touch targets, skip link, "vv" version.
+- Extension: five contributed commands were never registered; chat webview CSP violation, Insert
+  echo error, invalid provider ids and dead dropdowns; cancel run; error details.
+- Explorer IDL copy had a corrupted event discriminator.
+
+### Added
+- E2E: `web-explorer` Playwright suite (production build, IDL-encoded mock RPC, real test DB, 63
+  scenarios incl. axe), chat webview suite (`npm run e2e:webview`), VS Code host smoke test
+  (`npm run test:host`), `check:idl-sync` in root `verify`.
+
+### Known gaps
+- Not verified on devnet or with a real GitHub OAuth app; see `BLOCKERS.md`.
+
+---
+
 ## [2.0.0] - 2026-11-09
 
 ### Changed (Breaking Changes)
