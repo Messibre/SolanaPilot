@@ -81,14 +81,22 @@ missing key, the wrong key or low SOL. The devnet program already equals the cur
 **Open:** the owner must add the `DEVNET_DEPLOYER_KEYPAIR` secret, then run the workflow once. The new
 workflow has not run on GitHub yet. Details: `docs/release/go-live.md` §0.
 
-## Devnet rejects SBPF v0 deploys (found 2026-12-09)
+## Devnet rejects SBPF v0 deploys (found and fixed 2026-12-09)
 
-Devnet activated `disable_sbpf_v0_v1_v2_deployment` at slot 528768000, so it now accepts only SBPF v3
-programs. The registry and every program the extension generates are built with Anchor 0.31, which
-produces SBPF v0, so they **cannot be deployed or upgraded on devnet**. The existing registry still runs.
+Devnet activated `disable_sbpf_v0_v1_v2_deployment` at slot 528768000 and now accepts only SBPF v3
+programs. Anchor 0.31 built SBPF v0.
 
-Fix: migrate to Anchor 1.x (SBPF v3 by default). That covers the program, the IDL, the TS clients, the
-extension templates and CI. Decision for the owner.
+**Migrated to Anchor 1.2.2 with Agave 4.1.2**, which builds SBPF v3. This covers:
+- the program;
+- a root Cargo workspace;
+- `@anchor-lang/core` in the extension, tests and web explorer;
+- the extension's prompts and prerequisite check (now Anchor >= 1.0), via `src/core/toolchain.ts`;
+- CI.
 
-The deploy workflow now stops early with this message instead of spending SOL. Details:
-`docs/release/go-live.md` §0.
+Proven in CI run 48398398809: the binary is SBPF v3, all 18 registry tests pass on
+solana-test-validator, and the built IDL equals the committed IDL.
+
+**Open:**
+- The devnet upgrade itself happens on the next push to `main`.
+- Programs the extension generates now follow the Anchor 1.x rules, but none has been generated and
+  deployed end to end with a real AI provider yet.

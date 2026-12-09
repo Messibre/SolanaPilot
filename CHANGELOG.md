@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - P-001: chat Agent mode runs the agent pipeline (2026-12-09)
 
+### Changed — Anchor 1.2.2 / SBPF v3 (2026-12-09)
+- Devnet only accepts SBPF v3 programs (since slot 528768000), so the registry program, the clients
+  and the extension's generation rules move from Anchor 0.31 to Anchor 1.2.2 with Agave 4.1.2.
+- The TypeScript client changes from `@coral-xyz/anchor` to `@anchor-lang/core`. Add a root Cargo workspace.
+- The extension requires Anchor >= 1.0. Its prompts take versions from `src/core/toolchain.ts`.
+  Removed the unused `templates/`.
+- CI builds on every branch push, asserts SBPF v3, runs the registry tests on a local validator, and
+  upgrades the devnet program from `main` only when the bytes change.
+- Web: real icons, Open Graph image, robots.txt, sitemap.xml, llms.txt; per-user pages are noindex.
+
 ### Changed
 - Extension: an Agent-mode workspace request ("create/generate/fix/update …") now runs the real
   agent pipeline (PLAN → GENERATE → preview → WRITE → BUILD/FIX → TEST → REVIEW) instead of one
