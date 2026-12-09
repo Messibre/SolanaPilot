@@ -167,6 +167,8 @@ jobs:
           umask 077
           printf '%s' "$KEYPAIR_JSON" > "$RUNNER_TEMP/deployer.json"
           echo "DEPLOYER=$(solana-keygen pubkey "$RUNNER_TEMP/deployer.json")" >> "$GITHUB_ENV"
+          # Solana CLI 2.x loads a default signer even for read-only `program show/dump`.
+          solana config set --keypair "$RUNNER_TEMP/deployer.json" --url "$RPC_URL" >/dev/null
 
       - name: Check upgrade authority, size and balance
         id: check
