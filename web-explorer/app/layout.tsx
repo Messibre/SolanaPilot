@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AuthProvider } from '@/components/auth/auth-provider'
+import { siteUrl } from '@/lib/site'
 import './globals.css'
 
 // Fonts are committed under public/fonts (OFL-1.1, see docs/DESIGN.md) so builds work offline (F-11).
@@ -22,29 +23,34 @@ const jetbrainsMono = localFont({
 })
 
 // Public site URL comes from env (F-19). Without it, no absolute URL is claimed in metadata.
-const siteUrl = (() => {
-  try {
-    return process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined
-  } catch {
-    return undefined
-  }
-})()
+const site = siteUrl()
 
+const DESCRIPTION =
+  'Browse and explore Solana programs registered from the SolanaPilot VS Code extension on Solana devnet.'
+
+// Icons, Open Graph and Twitter images come from the app/ file conventions (icon.svg, favicon.ico,
+// apple-icon.png, opengraph-image.png, twitter-image.png).
 export const metadata: Metadata = {
-  title: 'SolanaPilot Registry | Program Explorer',
-  description:
-    'Browse and explore Solana programs registered from the SolanaPilot VS Code extension on Solana devnet.',
-  keywords: ['Solana', 'blockchain', 'smart contracts', 'programs', 'registry', 'devnet'],
+  title: { default: 'SolanaPilot Registry | Program Explorer', template: '%s' },
+  description: DESCRIPTION,
+  applicationName: 'SolanaPilot Registry',
+  keywords: ['Solana', 'Anchor', 'blockchain', 'smart contracts', 'programs', 'registry', 'devnet', 'VS Code'],
   authors: [{ name: 'SolanaPilot' }],
   creator: 'SolanaPilot',
-  ...(siteUrl ? { metadataBase: siteUrl } : {}),
+  ...(site ? { metadataBase: site, alternates: { canonical: './' } } : {}),
+  robots: { index: true, follow: true },
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    ...(siteUrl ? { url: siteUrl.origin } : {}),
+    ...(site ? { url: site.origin } : {}),
     siteName: 'SolanaPilot Registry',
     title: 'SolanaPilot Registry | Program Explorer',
     description: 'Browse and explore Solana programs registered from the SolanaPilot extension.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'SolanaPilot Registry | Program Explorer',
+    description: DESCRIPTION,
   },
 }
 

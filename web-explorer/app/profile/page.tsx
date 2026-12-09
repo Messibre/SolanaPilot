@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { NOINDEX } from "@/lib/site";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { programsForUser } from "@/lib/registry/server";
@@ -10,6 +11,7 @@ import { ProfileView } from "./profile-view";
 export const metadata: Metadata = {
   title: "Profile | SolanaPilot Registry",
   description: "View and manage your SolanaPilot developer profile and linked authentication identities.",
+  robots: NOINDEX,
 };
 
 // Rendered per request: the page depends on the session (F-07: it used to be prerendered).

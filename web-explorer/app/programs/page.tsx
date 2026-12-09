@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { NOINDEX } from "@/lib/site";
 import { FolderCode } from "lucide-react";
 import { auth } from "@/auth";
 import { Header, MobileNav } from "@/components/registry/header";
@@ -11,6 +12,7 @@ import { programsForUser } from "@/lib/registry/server";
 export const metadata: Metadata = {
   title: "My Programs | SolanaPilot Registry",
   description: "Programs registered on the SolanaPilot registry by the wallets linked to your account.",
+  robots: NOINDEX,
 };
 
 // Depends on the session: rendered per request.
