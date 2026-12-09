@@ -3,24 +3,60 @@
 Written 2026-12-09 for `feat/refactor`. Each step names who does it. Nothing here was done
 automatically: Vercel, GitHub OAuth, the Marketplace publisher and all keys belong to the owner.
 
-## 0. Devnet program: CI did not deploy
+## 0. Devnet program and the deploy workflow
 
-The `Deploy Registry Program to Devnet` workflow shows green, but run 48326071405 did not deploy.
-The deploy step failed with `solana: command not found` on the runner, because `$(solana address)`
-inside the double-quoted `docker run` string runs on the host, not in the container. The job still
-passed. The verify step printed nothing.
+**State on 2026-12-09.** Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
+- Its upgrade authority is `9K7gwEsQvuRAu7J5Rd6jo2VmhTPhtc8MZAv3D9fZWjG9`, your local Solana CLI wallet.
+- It was last deployed at slot 519298165.
+- Its bytes are **identical** to the local build in `target/deploy/`; this was checked by sha256.
+- `programs/registry/src` has not changed since that build (commit 4137796, 2026-11-06).
+- It holds 0 registered programs.
 
-A program **does** exist on devnet at `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`
-(executable, upgradeable loader) from an earlier deploy, with **0 registered programs**. It was
-checked with `getAccountInfo` and `getProgramAccounts` on 2026-12-09. Whether that binary matches the
-current `programs/registry` source is not verified.
+**The old workflow never deployed.** It still showed green, for two reasons:
+- The image's `ENTRYPOINT` was already `bash -lc`, so the step's `/bin/bash -lc "…"` became an empty
+  shell that exited silently.
+- The image installed Solana 1.17 from the retired `release.solana.com`, with `|| true` hiding the
+  failure.
 
-To make CI really deploy, three changes are needed:
-- Escape `\$(solana address)` in the workflow, so it runs inside the container.
-- Store a funded devnet deployer keypair as a GitHub secret. A fresh `solana-keygen new` has 0 SOL
-  and cannot pay for a deploy.
-- Store the program's upgrade-authority keypair as a secret too, so `anchor deploy` upgrades
-  `HsgU4d…` instead of creating a new address.
+The deploy step also generated a new, unfunded keypair on every run.
+
+**The new workflow** (`.github/workflows/deploy-registry.yml`, no Docker) runs two jobs:
+- **build:** runs on every push or PR that touches the program, IDL or workflow. It pins Agave
+  v2.1.21 and Anchor 0.31.0, runs `check-idl-sync` and `anchor build`, then checks that the built
+  IDL equals the committed `idl/` and that its address equals `HsgU4d…`. It uploads the `.so`
+  and IDL as artifacts.
+- **deploy:** runs on pushes to `main`/`deploy` and on manual runs, in a GitHub environment
+  named `devnet`. It:
+  1. Loads the keypair from a secret and checks that it is the program's upgrade authority.
+  2. Compares the on-chain bytes with the build, and **skips** the upgrade when they are equal.
+  3. Checks the SOL balance.
+  4. Extends the program account if the new build is larger.
+  5. Runs `solana program deploy --program-id HsgU4d…`, which upgrades the program at the same
+     address.
+  6. Dumps the program again and checks that the on-chain bytes equal the build.
+
+  Any problem fails the run with a message saying what to fix.
+
+The check step was dry-run against devnet on 2026-12-09 with your public address. It correctly
+reported "unchanged", "changed and 100 bytes larger" (balance 4.2 SOL, needs about 0.71) and "wrong
+key". The GitHub run itself has **not** run yet.
+
+**What you need to do (once):**
+1. In GitHub, go to repo → Settings → Secrets and variables → Actions → New repository secret, and
+   add **`DEVNET_DEPLOYER_KEYPAIR`**. Its value is the full contents of your wallet file
+   `~/.config/solana/id.json` (a JSON array of 64 numbers). This is a **private key**: paste it
+   only into GitHub's secret form, never into chat, a file in the repo, or a log. A devnet-only
+   wallet is safest. If this wallet also holds mainnet funds, move the upgrade authority to a new
+   devnet-only key first:
+   `solana program set-upgrade-authority HsgU4d… --new-upgrade-authority <new pubkey> --skip-new-upgrade-authority-signer-check --url devnet`.
+2. Optional: add a `DEVNET_RPC_URL` secret with a keyed devnet RPC (Helius, QuickNode). The public
+   endpoint can rate-limit dumps.
+3. Optional: under Settings → Environments → `devnet`, add yourself as a required reviewer, so
+   every devnet upgrade waits for your click.
+4. Run the workflow once from the Actions tab ("Run workflow" on `main`). Expect it to report
+   "On-chain program already equals this build" (assuming CI's build reproduces your local bytes).
+   If CI builds different bytes with the same source, the run will upgrade the program. That is
+   harmless, but the explorer's IDL must still match, and the build job checks that.
 
 ## 1. Vercel (web explorer)
 
