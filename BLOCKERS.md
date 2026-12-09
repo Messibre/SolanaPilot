@@ -72,3 +72,11 @@ the human:
   a dedicated Neon database (`DATABASE_URL_TEST` in `web-explorer/.env.local`; `DATABASE_URL` lines
   there are commented out). Production builds on the G: drive took ~13 min (2-3 min on C:). The
   harness allows for it (20 min start-up, 90 s tests, 30 s expects, connect_timeout=30).
+
+## Devnet deploy workflow is a green no-op (found 2026-12-09)
+
+`deploy-registry.yml` run 48326071405 (merge of PR #2) passed without deploying: `$(solana address)`
+in the double-quoted `docker run` string runs on the runner (`solana: command not found`), and the
+container step prints nothing. The devnet program `HsgU4d…` exists from an earlier deploy with 0
+registry accounts; whether it matches current source is unverified. Fix needs the owner's funded
+deployer and upgrade-authority keypairs as GitHub secrets. Details: `docs/release/go-live.md` §0.
