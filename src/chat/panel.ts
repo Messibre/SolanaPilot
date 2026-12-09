@@ -1,6 +1,8 @@
 import * as path from "path";
 import * as vscode from "vscode";
+import { createChatLlmClient, getAgentBudgets } from "../aiClient";
 import { buildWorkspaceContext } from "../contextBuilder";
+import type { AgentRunDeps, RunResult } from "./handlers/agentRun";
 import { handleChatMessage } from "./handlers/ask";
 import { handleShowDraft } from "./handlers/draft";
 import { handleInsertCode } from "./handlers/insertCode";
@@ -9,16 +11,34 @@ import { HistoryStore } from "./history";
 import { buildChatHtml } from "./html";
 import {
   safeParseIncomingWebviewMessage,
+  type ProviderId,
   type WebviewOutgoingMessage,
 } from "./protocol";
+
+/** Host dependencies of the panel; tests inject a scripted model client and process runner. */
+export interface ChatPanelDeps {
+  agentDeps: () => AgentRunDeps;
+}
+
+const defaultDeps: ChatPanelDeps = {
+  agentDeps: () => ({ client: createChatLlmClient(), budgets: getAgentBudgets() }),
+};
 
 export class ChatPanel {
   private panel: vscode.WebviewPanel;
   private readonly history: HistoryStore;
   private readonly previewManager = new PreviewManager();
   private static instance: ChatPanel | undefined;
+  /** Incremented per run and on cancel: results of a cancelled run are dropped, not shown. */
+  private runToken = 0;
+  private runInFlight = false;
+  /** Aborts the in-flight run's provider request (and stops the agent pipeline) on "Cancel run". */
+  private runAbort: AbortController | undefined;
 
-  private constructor(private readonly context: vscode.ExtensionContext) {
+  private constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly deps: ChatPanelDeps,
+  ) {
     this.history = new HistoryStore(() => {
       const config = vscode.workspace.getConfiguration("solanaPilot");
       return config.get<number>("maxHistoryMessages", 10);
@@ -64,13 +84,16 @@ export class ChatPanel {
     });
   }
 
-  public static createOrShow(context: vscode.ExtensionContext): ChatPanel {
+  public static createOrShow(
+    context: vscode.ExtensionContext,
+    deps: ChatPanelDeps = defaultDeps,
+  ): ChatPanel {
     if (ChatPanel.instance) {
       ChatPanel.instance.panel.reveal(vscode.ViewColumn.Beside);
       return ChatPanel.instance;
     }
 
-    ChatPanel.instance = new ChatPanel(context);
+    ChatPanel.instance = new ChatPanel(context, deps);
     return ChatPanel.instance;
   }
 
@@ -92,34 +115,59 @@ export class ChatPanel {
         const message = parseResult.data;
         const sendMessage = (msg: WebviewOutgoingMessage) =>
           this.sendToWebview(msg);
+        const runMessenger = () => {
+          const token = ++this.runToken;
+          this.runInFlight = true;
+          const abort = new AbortController();
+          this.runAbort = abort;
+          let failed = false;
+          const send = (msg: WebviewOutgoingMessage) => {
+            if (token !== this.runToken) return; // run was cancelled: drop late results
+            if (msg.type === "error") failed = true;
+            this.sendToWebview(msg);
+          };
+          const finish = (result: RunResult | undefined) => {
+            if (token !== this.runToken) return;
+            this.runInFlight = false;
+            this.runAbort = undefined;
+            const outcome = result?.outcome ?? (failed ? "failed" : "done");
+            this.sendToWebview({ type: "runEnded", outcome, text: result?.text });
+          };
+          return { send, finish, signal: abort.signal };
+        };
         const buildContext = () => this.buildChatContext();
         const createNonce = () => this.createNonce();
 
         switch (message.type) {
+          case "ready":
+            this.sendSettings();
+            break;
+          case "setProvider":
+            await this.setProvider(message.provider, message.model);
+            break;
+          case "cancelRun":
+            this.cancelRun();
+            break;
           case "ask":
-            await handleChatMessage(
+          case "rerun": {
+            const run = runMessenger();
+            const result = await handleChatMessage(
               message.text,
               message.mode,
-              true,
-              this.history,
-              this.previewManager,
-              buildContext,
-              createNonce,
-              sendMessage,
+              message.type === "ask",
+              {
+                history: this.history,
+                previewManager: this.previewManager,
+                buildContext,
+                createNonce,
+                send: run.send,
+                signal: run.signal,
+                agentDeps: this.deps.agentDeps,
+              },
             );
+            run.finish(result);
             break;
-          case "rerun":
-            await handleChatMessage(
-              message.text,
-              message.mode,
-              false,
-              this.history,
-              this.previewManager,
-              buildContext,
-              createNonce,
-              sendMessage,
-            );
-            break;
+          }
           case "showDraft":
             await handleShowDraft(
               message.text,
@@ -132,11 +180,7 @@ export class ChatPanel {
             await handleInsertCode(message.code, sendMessage);
             break;
           case "workspacePreviewChoice":
-            await this.previewManager.handleChoice(
-              message.previewId,
-              message.choice,
-              sendMessage,
-            );
+            this.previewManager.handleChoice(message.previewId, message.choice);
             break;
           case "workspacePreviewDiff":
             await this.previewManager.handleDiff(message.previewId);
@@ -173,6 +217,37 @@ export class ChatPanel {
     }
 
     return `## Recent Conversation:\n${historyString}\n\n## Workspace Context:\n${workspaceContext}`;
+  }
+
+  private sendSettings(): void {
+    const config = vscode.workspace.getConfiguration("solanaPilot");
+    this.sendToWebview({
+      type: "settings",
+      provider: config.get<ProviderId>("provider", "gemini"),
+      model: config.get<string>("model", ""),
+    });
+  }
+
+  /** The provider/model dropdowns write the real solanaPilot.* settings (user scope). */
+  private async setProvider(provider: ProviderId, model: string): Promise<void> {
+    const config = vscode.workspace.getConfiguration("solanaPilot");
+    await config.update("provider", provider, vscode.ConfigurationTarget.Global);
+    await config.update("model", model, vscode.ConfigurationTarget.Global);
+    this.sendSettings();
+  }
+
+  /**
+   * Cancels the current run: aborts the in-flight provider request (which also stops the agent
+   * pipeline before its next stage), cancels a pending file preview, and drops any late result.
+   */
+  private cancelRun(): void {
+    if (!this.runInFlight) return;
+    this.runToken++;
+    this.runInFlight = false;
+    this.runAbort?.abort();
+    this.runAbort = undefined;
+    this.previewManager.cancelPending();
+    this.sendToWebview({ type: "runEnded", outcome: "cancelled", text: "Run cancelled." });
   }
 
   private sendToWebview(message: WebviewOutgoingMessage): void {

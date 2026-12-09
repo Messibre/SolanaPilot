@@ -25,7 +25,7 @@ export function Footer() {
               href={explorerUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs font-mono text-accent hover:underline break-all"
+              className="text-xs font-mono text-accent-text hover:underline break-all"
             >
               {PROGRAM_ID}
             </a>

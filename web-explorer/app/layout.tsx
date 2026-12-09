@@ -1,20 +1,34 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, JetBrains_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
+import { headers } from 'next/headers'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
+import { AuthProvider } from '@/components/auth/auth-provider'
 import './globals.css'
 
-const inter = Inter({
-  subsets: ['latin'],
+// Fonts are committed under public/fonts (OFL-1.1, see docs/DESIGN.md) so builds work offline (F-11).
+const inter = localFont({
+  src: '../public/fonts/inter-latin-var.woff2',
   variable: '--font-inter',
+  weight: '100 900',
   display: 'swap',
 })
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrainsMono = localFont({
+  src: '../public/fonts/jetbrains-mono-latin-var.woff2',
   variable: '--font-jetbrains-mono',
+  weight: '100 800',
   display: 'swap',
 })
+
+// Public site URL comes from env (F-19). Without it, no absolute URL is claimed in metadata.
+const siteUrl = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined
+  } catch {
+    return undefined
+  }
+})()
 
 export const metadata: Metadata = {
   title: 'SolanaPilot Registry | Program Explorer',
@@ -23,11 +37,11 @@ export const metadata: Metadata = {
   keywords: ['Solana', 'blockchain', 'smart contracts', 'programs', 'registry', 'devnet'],
   authors: [{ name: 'SolanaPilot' }],
   creator: 'SolanaPilot',
-  publisher: 'solanapilot-dev',
+  ...(siteUrl ? { metadataBase: siteUrl } : {}),
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://solanapilot.dev',
+    ...(siteUrl ? { url: siteUrl.origin } : {}),
     siteName: 'SolanaPilot Registry',
     title: 'SolanaPilot Registry | Program Explorer',
     description: 'Browse and explore Solana programs registered from the SolanaPilot extension.',
@@ -45,11 +59,15 @@ export const viewport: Viewport = {
   ],
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // Per-request CSP nonce from proxy.ts. Reading headers() also makes every page dynamic, which a
+  // nonce-based CSP requires (prerendered HTML could not carry a fresh nonce).
+  const nonce = (await headers()).get('x-nonce') ?? undefined
+
   return (
     <html
       lang="en"
@@ -62,10 +80,12 @@ export default function RootLayout({
           defaultTheme="system"
           enableSystem
           disableTransitionOnChange
+          nonce={nonce}
         >
-          {children}
+          <AuthProvider>{children}</AuthProvider>
         </ThemeProvider>
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {/* Vercel Analytics only exists on Vercel (or when explicitly enabled); elsewhere its script 404s (F-18). */}
+        {(process.env.VERCEL === '1' || process.env.NEXT_PUBLIC_ENABLE_ANALYTICS === '1') && <Analytics />}
       </body>
     </html>
   )

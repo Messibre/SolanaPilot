@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateServerEnv, validateClientEnv, getEnv } from "./env";
+import { validateServerEnv, validateClientEnv, getEnv, siwsExpectations } from "./env";
 
 describe("env validation", () => {
   const validServerEnv = {
@@ -12,7 +12,6 @@ describe("env validation", () => {
   };
 
   const validClientEnv = {
-    NEXT_PUBLIC_SOLANA_RPC_URL: "https://api.devnet.solana.com",
     NEXT_PUBLIC_SOLANA_NETWORK: "devnet",
   };
 
@@ -73,20 +72,14 @@ describe("env validation", () => {
   describe("validateClientEnv", () => {
     it("parses valid client environment variables", () => {
       const parsed = validateClientEnv(validClientEnv);
-      expect(parsed.NEXT_PUBLIC_SOLANA_RPC_URL).toBe("https://api.devnet.solana.com");
       expect(parsed.NEXT_PUBLIC_SOLANA_NETWORK).toBe("devnet");
     });
 
     it("applies sensible defaults when client variables are omitted", () => {
       const parsed = validateClientEnv({});
-      expect(parsed.NEXT_PUBLIC_SOLANA_RPC_URL).toBe("https://api.devnet.solana.com");
       expect(parsed.NEXT_PUBLIC_SOLANA_NETWORK).toBe("devnet");
-    });
-
-    it("fails fast when NEXT_PUBLIC_SOLANA_RPC_URL is invalid", () => {
-      expect(() =>
-        validateClientEnv({ NEXT_PUBLIC_SOLANA_RPC_URL: "bad-url" }),
-      ).toThrowError(/Invalid client environment variable\(s\): NEXT_PUBLIC_SOLANA_RPC_URL/);
+      // The browser never calls the RPC any more (T-083), so no public RPC URL exists.
+      expect("NEXT_PUBLIC_SOLANA_RPC_URL" in parsed).toBe(false);
     });
 
     it("fails fast when NEXT_PUBLIC_SOLANA_NETWORK is not an allowed network", () => {
@@ -106,5 +99,26 @@ describe("env validation", () => {
       expect(env.NEXT_PUBLIC_SOLANA_NETWORK).toBe("devnet");
     });
   });
-});
 
+  describe("siwsExpectations (T-087, F-08)", () => {
+    it("derives domain and uri from AUTH_URL", () => {
+      expect(siwsExpectations({ AUTH_URL: "https://explorer.example.com/some/path" })).toEqual({
+        domain: "explorer.example.com",
+        uri: "https://explorer.example.com",
+      });
+      expect(siwsExpectations({ AUTH_URL: "http://localhost:4123" })).toEqual({
+        domain: "localhost:4123",
+        uri: "http://localhost:4123",
+      });
+    });
+
+    it("requires AUTH_URL in production and defaults to localhost in development", () => {
+      expect(() => siwsExpectations({ NODE_ENV: "production" })).toThrow(/AUTH_URL must be set/);
+      expect(siwsExpectations({ NODE_ENV: "development" })).toEqual({ domain: "localhost:3000", uri: "http://localhost:3000" });
+    });
+
+    it("rejects TRUST_PROXY values other than 0/1", () => {
+      expect(() => validateServerEnv({ ...validServerEnv, TRUST_PROXY: "yes" })).toThrow(/TRUST_PROXY/);
+    });
+  });
+});

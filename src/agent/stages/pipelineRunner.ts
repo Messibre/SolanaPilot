@@ -7,7 +7,7 @@
 
 import * as fs from "node:fs";
 import type { LlmClient } from "../../ai/types";
-import { ToolCrashedError, SolanaPilotError } from "../../core/errors";
+import { ToolCrashedError, SolanaPilotError, RunCancelledError } from "../../core/errors";
 import type { ProcessRunner, DeployResult } from "../../deploy/types";
 import { runDeploy } from "../../deploy/deployRunner";
 import { defaultProcessRunner } from "../tools/runCheck";
@@ -18,7 +18,7 @@ import { planStage, type PlanOutput } from "./plan";
 import { generateStage, writeStage, type GeneratedFile } from "./generate";
 import { runBuildAndFixLoop } from "./fix";
 import { testStage } from "./test";
-import { reviewStage } from "./review";
+import { reviewStage, type ReviewResult } from "./review";
 import { registerStage } from "./register";
 
 export interface PipelineRunnerInput {
@@ -32,7 +32,14 @@ export interface PipelineRunnerInput {
   onTransition?: (stage: PipelineStage) => void;
   onOutput?: (msg: string) => void;
   maxFixes?: number;
+  /** Aborting it stops the in-flight model request and ends the run in CANCELLED. */
   signal?: AbortSignal;
+  /** Asked before WRITE; false ends the run in CANCELLED with nothing written. Omitted = approved. */
+  approveWrite?: (files: GeneratedFile[]) => Promise<boolean> | boolean;
+  /** Called with the compiler output of every BUILD check. */
+  onBuildLog?: (text: string) => void;
+  /** Called with the REVIEW stage result as soon as it is known. */
+  onReview?: (review: ReviewResult) => void;
 }
 
 export interface PipelineRunnerResult {
@@ -43,6 +50,8 @@ export interface PipelineRunnerResult {
   files?: GeneratedFile[];
   deployResult?: DeployResult;
   registerResult?: RegisterProgramResult;
+  review?: ReviewResult;
+  buildFixRounds?: number;
   error?: string;
 }
 
@@ -57,27 +66,32 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
   let generatedFiles: GeneratedFile[] | undefined;
   let deployResult: DeployResult | undefined;
   let registerResult: RegisterProgramResult | undefined;
+  let review: ReviewResult | undefined;
+  let buildFixRounds: number | undefined;
+  const checkpoint = (): void => {
+    if (input.signal?.aborted) throw new RunCancelledError();
+  };
 
-  const fail = (errMsg: string): PipelineRunnerResult => {
-    try {
-      if (machine.canTransitionTo("FAILED")) {
-        machine.transitionTo("FAILED", errMsg);
-        input.onTransition?.("FAILED");
-      }
-    } catch {
-      // already in terminal state
+  const result = (ok: boolean, error?: string): PipelineRunnerResult => ({
+    ok,
+    finalStage: machine.getStage(),
+    machine,
+    plan,
+    files: generatedFiles,
+    deployResult,
+    registerResult,
+    review,
+    buildFixRounds,
+    error,
+  });
+  const end = (target: "FAILED" | "CANCELLED", errMsg: string): PipelineRunnerResult => {
+    // canTransitionTo is false only in a terminal stage, which needs no further transition.
+    if (machine.canTransitionTo(target)) {
+      machine.transitionTo(target, errMsg);
+      input.onTransition?.(target);
     }
-    input.onOutput?.(`Pipeline FAILED: ${errMsg}`);
-    return {
-      ok: false,
-      finalStage: machine.getStage(),
-      machine,
-      plan,
-      files: generatedFiles,
-      deployResult,
-      registerResult,
-      error: errMsg,
-    };
+    input.onOutput?.(`Pipeline ${target}: ${errMsg}`);
+    return result(false, errMsg);
   };
 
   try {
@@ -100,6 +114,8 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
       workspaceRoot: input.workspaceRoot,
       plan,
       signal: input.signal,
+      // approveWrite shows the user every file (with a diff) first, so that is the overwrite confirmation.
+      allowOverwrite: input.approveWrite !== undefined,
     });
     generatedFiles = genResult.files;
 
@@ -114,7 +130,11 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
     machine.transitionTo("WRITE", "Files validated");
     input.onTransition?.(machine.getStage());
 
-    // 4. WRITE stage
+    // 4. WRITE stage (only after the caller approved the exact files)
+    if (input.approveWrite && !(await input.approveWrite(generatedFiles))) {
+      return end("CANCELLED", "File write declined; nothing was written");
+    }
+    checkpoint();
     input.onOutput?.(`[WRITE] Writing ${generatedFiles.length} files to ${input.workspaceRoot}`);
     await writeStage({
       workspaceRoot: input.workspaceRoot,
@@ -129,7 +149,10 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
     input.onOutput?.(`[BUILD] Running cargo/anchor build and fix loop`);
     const runner = input.runner ?? defaultProcessRunner.execFile;
     const runCheckFn = async (cwd: string) => {
+      checkpoint();
       const res = await runner("cargo", ["check"], { cwd });
+      input.onBuildLog?.(`$ cargo check (exit ${res.exitCode ?? 0})
+${res.stdout}${res.stderr}`);
       return {
         exitCode: res.exitCode ?? 0,
         stdout: res.stdout,
@@ -146,6 +169,7 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
       signal: input.signal,
     });
 
+    buildFixRounds = buildReceipt.rounds;
     // Mirror rounds into state machine transitions
     for (let r = 0; r < buildReceipt.rounds; r++) {
       if (machine.canTransitionTo("FIX")) {
@@ -193,12 +217,15 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
 
     // 7. REVIEW stage
     input.onOutput?.(`[REVIEW] Running security checklist review`);
+    checkpoint();
     const reviewRes = await reviewStage({
       client: input.client,
       programCode: mainRustCode,
       programName: plan.programName,
       signal: input.signal,
     });
+    review = reviewRes;
+    input.onReview?.(reviewRes);
 
     if (reviewRes.blocksDeploy) {
       input.onOutput?.(
@@ -211,18 +238,13 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
 
     // 8. AWAIT_DEPLOY_CONFIRM stage
     input.onOutput?.(`[AWAIT_DEPLOY_CONFIRM] Requesting user confirmation for devnet deploy...`);
+    checkpoint();
     const confirmed = await input.confirmDeploy();
     if (!confirmed) {
       input.onOutput?.(`Deployment declined by user. Concluding pipeline at generation.`);
       machine.transitionTo("DONE", "Deploy declined; pipeline completed");
       input.onTransition?.(machine.getStage());
-      return {
-        ok: true,
-        finalStage: machine.getStage(),
-        machine,
-        plan,
-        files: generatedFiles,
-      };
+      return result(true);
     }
 
     machine.transitionTo("DEPLOY", "Deploy confirmed by user");
@@ -260,17 +282,12 @@ export async function runPipeline(input: PipelineRunnerInput): Promise<PipelineR
     machine.transitionTo("DONE", "Program registered successfully");
     input.onTransition?.(machine.getStage());
 
-    return {
-      ok: true,
-      finalStage: machine.getStage(),
-      machine,
-      plan,
-      files: generatedFiles,
-      deployResult,
-      registerResult,
-    };
+    return result(true);
   } catch (err: unknown) {
+    if (input.signal?.aborted || err instanceof RunCancelledError) {
+      return end("CANCELLED", "Run cancelled by the user");
+    }
     const message = err instanceof SolanaPilotError ? err.userMessage : (err as Error).message;
-    return fail(message);
+    return end("FAILED", message);
   }
 }

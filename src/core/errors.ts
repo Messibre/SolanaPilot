@@ -150,6 +150,18 @@ export class InternalError extends SolanaPilotError {
   }
 }
 
+/**
+ * The user cancelled the run (an AbortSignal fired). Not a failure of the provider or the tool, so it
+ * is never retried and never triggers a provider fallback. Agent.md §10 has no "cancelled" category;
+ * "internal" + retryable:false keeps it out of every retry/fallback path, and callers check the class.
+ */
+export class RunCancelledError extends SolanaPilotError {
+  constructor(userMessage = "Run cancelled.", cause?: unknown) {
+    super({ category: "internal", userMessage, retryable: false, cause });
+    this.name = "RunCancelledError";
+  }
+}
+
 interface HttpLikeError {
   status?: number;
   statusCode?: number;

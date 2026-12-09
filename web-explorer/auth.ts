@@ -2,7 +2,12 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
+import { authConfig } from "./auth.config";
+import { cookies } from "next/headers";
+import { prismaAccountLinkDb, resolveGitHubSignIn } from "@/lib/accounts";
+import { LINK_INTENT_COOKIE, verifyLinkIntent } from "@/lib/accounts/link-intent";
 import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
+import { siwsExpectations } from "@/lib/env";
 
 export interface AuthDatabase {
   findIdentity(
@@ -133,6 +138,7 @@ export function shapeAuthSession(params: {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  ...authConfig,
   providers: [
     GitHub({
       clientId: process.env.AUTH_GITHUB_ID,
@@ -145,7 +151,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         message: { label: "Message", type: "text" },
         signature: { label: "Signature", type: "text" },
       },
-      async authorize(credentials, req) {
+      async authorize(credentials) {
         if (!credentials?.message || !credentials?.signature) {
           return null;
         }
@@ -153,14 +159,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const message = String(credentials.message);
         const signature = String(credentials.signature);
 
-        const host = req.headers.get("host") ?? "localhost:3000";
-        const origin = req.headers.get("origin") ?? `http://${host}`;
+        // Expected domain/URI come from the configured AUTH_URL, never from request headers (F-08).
+        const expected = siwsExpectations();
 
         const verification = await verifySiwsMessage({
           message,
           signature,
-          expectedDomain: host,
-          expectedUri: origin,
+          expectedDomain: expected.domain,
+          expectedUri: expected.uri,
           nonceStore: defaultNonceStore,
         });
 
@@ -184,11 +190,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  session: {
-    strategy: "jwt",
-  },
-  secret: process.env.AUTH_SECRET,
   callbacks: {
+    ...authConfig.callbacks,
     async signIn({ user, account }) {
       // Credentials provider authorize already handled validation and user upsert
       if (account?.provider === "solana") {
@@ -197,6 +200,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       if (!account?.provider || !account.providerAccountId) {
         return false;
+      }
+
+      if (account.provider === "github") {
+        // F-13: a signed link intent (set from Profile) attaches GitHub to the CURRENT user.
+        const jar = await cookies();
+        const intentUserId = verifyLinkIntent(jar.get(LINK_INTENT_COOKIE)?.value, process.env.AUTH_SECRET ?? "");
+        jar.delete(LINK_INTENT_COOKIE);
+        try {
+          const resolved = await resolveGitHubSignIn(prismaAccountLinkDb, {
+            providerAccountId: account.providerAccountId,
+            intentUserId,
+          });
+          if (!resolved.ok) return "/profile?link_error=github_in_use";
+          if (resolved.userId) {
+            user.id = resolved.userId;
+            return true;
+          }
+        } catch {
+          console.warn("[auth] GitHub sign-in could not be resolved against the database");
+          return false;
+        }
       }
 
       try {
@@ -211,38 +235,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
     },
 
-    async jwt({ token, user }) {
+    /**
+     * Provider names are loaded at sign-in and on an explicit session update only (F-21),
+     * not on every session read.
+     */
+    async jwt({ token, user, trigger }) {
       if (user?.id) {
         token.sub = user.id;
+        token.name = user.name ?? token.name;
       }
 
-      if (token.sub) {
+      if (token.sub && (user?.id || trigger === "update")) {
         try {
           token.providers = await getUserProviderNames(prismaAuthDb, token.sub);
         } catch {
+          console.warn("[auth] could not load linked providers; session keeps the previous list");
           token.providers = token.providers ?? [];
         }
       }
 
       return token;
-    },
-
-    async session({ session, token }) {
-      const userId = token.sub ?? "";
-      const providers = Array.isArray(token.providers)
-        ? (token.providers as string[])
-        : [];
-
-      const shaped = shapeAuthSession({
-        userId,
-        providers,
-        expires: session.expires ? new Date(session.expires).toISOString() : new Date().toISOString(),
-      });
-
-      return {
-        ...session,
-        ...shaped,
-      };
     },
   },
 });

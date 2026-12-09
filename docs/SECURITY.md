@@ -82,10 +82,25 @@ flowchart TD
 - **API Defense in Depth**:
   - Payloads exceeding 100 KB are rejected with HTTP 413.
   - Input bodies are strictly parsed with Zod schemas, returning HTTP 400 on failure (never 200).
-  - Middleware enforces security headers:
-    - `X-Content-Type-Options: nosniff`
-    - `X-Frame-Options: DENY`
-    - `Referrer-Policy: strict-origin-when-cross-origin`
-    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-    - `Content-Security-Policy: frame-ancestors 'none';`
+  - `web-explorer/proxy.ts` is the ONE source of security headers (next.config.mjs sets none). Every
+    route except static assets gets:
+    - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+      `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+    - A per-request **nonce CSP** (all pages render dynamically so each response gets a fresh nonce):
+
+      | Directive | Value | Why |
+      |---|---|---|
+      | `default-src` | `'self'` | baseline |
+      | `script-src` | `'self' 'nonce-<random>' 'strict-dynamic'` (+ `'unsafe-eval'` in `next dev` only) | only Next's nonce'd scripts and what they load; no inline scripts without the nonce |
+      | `style-src` | `'self' 'unsafe-inline'` | React/Radix set `style` attributes at runtime; nonces cannot cover attributes |
+      | `img-src` | `'self' data: blob:` | logo, inline SVG/data icons |
+      | `font-src` | `'self'` | fonts are committed under `public/fonts` |
+      | `connect-src` | `'self'` | the browser only calls this app's API; the Solana RPC is called by the server |
+      | `object-src` | `'none'` | no plugins |
+      | `base-uri` / `form-action` | `'self'` | no base-tag or form hijacking |
+      | `frame-ancestors` | `'none'` | no clickjacking |
+
+      GitHub sign-in is a top-level navigation (not restricted by these directives). Wallet extensions
+      inject their providers from extension context, which page CSP does not block.
+  - Proxy also verifies the Auth.js session JWT for `/profile` and `/api/account/*` (junk/forged cookies = signed out).
 

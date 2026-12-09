@@ -77,8 +77,8 @@ When unsure, add space rather than borders.
 
 ## 5. Typography
 
-- **Sans-serif (`--font-sans`)**: `Inter` via `next/font/google` with fallback to system sans-serif. Used for UI labels, prose, and headings.
-- **Monospace (`--font-mono`)**: `JetBrains Mono` via `next/font/google` with fallback to monospace. Mandatory for all Solana addresses, program IDs, transaction signatures, code blocks, and hashes.
+- **Sans-serif (`--font-sans`)**: `Inter` (variable, latin) via `next/font/local` from `web-explorer/public/fonts/inter-latin-var.woff2`, fallback system sans-serif. Used for UI labels, prose, and headings.
+- **Monospace (`--font-mono`)**: `JetBrains Mono` (variable, latin) via `next/font/local` from `web-explorer/public/fonts/jetbrains-mono-latin-var.woff2`, fallback monospace. Mandatory for all Solana addresses, program IDs, transaction signatures, code blocks, and hashes.
 - **Type Scale**:
   - `xs`: 12px (`0.75rem`)
   - `sm`: 14px (`0.875rem`)
@@ -86,6 +86,7 @@ When unsure, add space rather than borders.
   - `lg`: 20px (`1.25rem`)
   - `xl`: 28px (`1.75rem`)
   - `2xl`: 40px (`2.5rem`)
+- **Font files and licenses**: both are SIL Open Font License 1.1 (`public/fonts/Inter-OFL.txt`, `public/fonts/JetBrainsMono-OFL.txt`). Source: the `@fontsource-variable/inter@5.3.0` and `@fontsource-variable/jetbrains-mono@5.3.0` npm packages (files copied, packages not installed). Committed so builds need no network (no Google Fonts fetch).
 - Max two font weights per view (Regular 400 and Semi-bold 600).
 
 ---

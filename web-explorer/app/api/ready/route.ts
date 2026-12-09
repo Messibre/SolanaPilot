@@ -23,7 +23,8 @@ function checkEnv(): { ok: boolean; missing: string[] } {
 }
 
 /**
- * Tests database reachability with a fast query and bounded timeout.
+ * Tests that the database is reachable AND migrated: queries the `users` table (not `SELECT 1`),
+ * so an empty database without `npm run db:deploy` is reported as not ready (F-06).
  */
 async function checkDb(): Promise<{ ok: boolean; error?: string }> {
   if (!process.env.DATABASE_URL) {
@@ -31,7 +32,7 @@ async function checkDb(): Promise<{ ok: boolean; error?: string }> {
   }
 
   try {
-    const queryPromise = db.$queryRawUnsafe("SELECT 1");
+    const queryPromise = db.$queryRawUnsafe('SELECT 1 FROM "users" LIMIT 1');
     const timeoutPromise = new Promise<never>((_, reject) => {
       setTimeout(() => reject(new Error("Database check timed out after 2500ms")), 2500);
     });
@@ -39,7 +40,11 @@ async function checkDb(): Promise<{ ok: boolean; error?: string }> {
     return { ok: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Database connection failed";
-    return { ok: false, error: message };
+    // Postgres 42P01 = undefined_table: reachable but not migrated.
+    if (/42P01|relation .*users.* does not exist/i.test(message)) {
+      return { ok: false, error: "Database tables are missing. Run `npm run db:deploy` against this database." };
+    }
+    return { ok: false, error: "Database is unreachable or rejected the readiness query." };
   }
 }
 
@@ -47,10 +52,7 @@ async function checkDb(): Promise<{ ok: boolean; error?: string }> {
  * Tests Solana RPC reachability with getHealth and bounded timeout.
  */
 async function checkRpc(): Promise<{ ok: boolean; error?: string }> {
-  const rpcUrl =
-    process.env.SOLANA_RPC_URL ||
-    process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
-    "https://api.devnet.solana.com";
+  const rpcUrl = process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
 
   try {
     const controller = new AbortController();

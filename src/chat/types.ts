@@ -9,18 +9,14 @@ export interface ConversationEntry {
 }
 
 export interface WorkspaceUpdateResponse {
-  type?: string;
   summary?: string;
   files?: WorkspaceFile[];
-  notes?: string[];
-  openFile?: string;
 }
 
 export interface PendingWorkspacePreview {
   previewId: string;
   workspaceRoot: string;
   files: WorkspaceFile[];
-  parsed: WorkspaceUpdateResponse;
   resolve: (confirmed: boolean) => void;
 }
 

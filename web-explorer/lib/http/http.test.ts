@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   createApiHandler,
   InMemoryRateLimiter,
+  clientIp,
   type RateLimiter,
 } from "./index";
 
@@ -128,7 +129,38 @@ describe("HTTP Security Layer & apiHandler (T-067)", () => {
     expect(limitedRes.status).toBe(429);
     expect(limitedRes.headers.get("retry-after")).toBeDefined();
     const body = await limitedRes.json();
-    expect(body.error).toMatch(/rate limit|too many requests/i);
+    expect(body.error.code).toBe("rate_limited");
+    expect(body.error.message).toMatch(/too many requests/i);
+  });
+});
+
+describe("rate limiter hardening (T-087, F-09)", () => {
+  const req = (headers: Record<string, string>) => new Request("http://localhost/api/x", { headers });
+
+  it("ignores x-forwarded-for unless TRUST_PROXY=1 (spoofable header)", () => {
+    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4" }), {})).toBe("direct");
+    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" }), { TRUST_PROXY: "1" })).toBe("1.2.3.4");
+    expect(clientIp(req({ "x-real-ip": "5.6.7.8" }), { TRUST_PROXY: "1" })).toBe("5.6.7.8");
+    expect(clientIp(req({}), { TRUST_PROXY: "1" })).toBe("direct");
+  });
+
+  it("caps tracked keys and evicts the least recently seen", async () => {
+    const limiter = new InMemoryRateLimiter({ windowMs: 60_000, max: 1, maxKeys: 3 });
+    for (const k of ["a", "b", "c", "d"]) await limiter.check(k);
+    expect(limiter.size).toBe(3);
+    // "a" was evicted, so it is allowed again; "d" is still limited.
+    expect((await limiter.check("a")).isAllowed).toBe(true);
+    expect((await limiter.check("d")).isAllowed).toBe(false);
+  });
+
+  it("slides the window with an injected clock", async () => {
+    let t = 0;
+    const limiter = new InMemoryRateLimiter({ windowMs: 1000, max: 2, now: () => t });
+    expect((await limiter.check("k")).isAllowed).toBe(true);
+    expect((await limiter.check("k")).isAllowed).toBe(true);
+    expect((await limiter.check("k")).isAllowed).toBe(false);
+    t = 1001;
+    expect((await limiter.check("k")).isAllowed).toBe(true);
   });
 });
 

@@ -188,3 +188,10 @@ export const categoryColors: Record<string, { bg: string; text: string }> = {
   Prediction: { bg: 'bg-pink-500/20', text: 'text-pink-400' },
   Naming: { bg: 'bg-cyan-500/20', text: 'text-cyan-400' },
 };
+
+/** "1.2.3" and "v1.2.3" both render as "v1.2.3" (F-16: the UI used to show "vv1.2.3"). */
+export function formatVersion(version: string): string {
+  const v = version.trim();
+  if (!v) return "";
+  return /^v/i.test(v) ? `v${v.slice(1)}` : `v${v}`;
+}

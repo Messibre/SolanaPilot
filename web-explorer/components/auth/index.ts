@@ -1,3 +1,3 @@
-export { WalletModal } from "./wallet-modal";
-export { WalletButton } from "./wallet-button";
-
+export { AuthProvider, useSignInDialog } from "./auth-provider";
+export { HeaderAuth, SignInButton } from "./header-auth";
+export { SignInDialog } from "./sign-in-dialog";

@@ -10,7 +10,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export type SortOption = "recent" | "deployments" | "name";
+import type { SortOption } from "@/lib/registry";
+
+export type { SortOption };
 
 interface SearchControlsProps {
   searchQuery: string;

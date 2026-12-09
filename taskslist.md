@@ -456,6 +456,126 @@ Common done-condition for every task (not repeated below): `npm run verify` pass
 
 ---
 
+## Phase 8 — Fix, wire up, and prove it in a real browser
+
+Source of truth for the problems: `docs/review/external-review-2026-11-18.md` (finding IDs `F-xx`).
+
+**Task tags**
+- `[UI]` — user-visible behavior. Not done until a Playwright E2E scenario clicks through it (see Agent.md §18).
+- `[AUTH]` — sign-in/session behavior. Needs E2E **and** at least one test against the real test database.
+- `[DATA]` — chain data. Needs a test using a fixture encoded with the program's real IDL.
+- `[HUMAN-ENV]` — may need something only the human has (database URL, browser download). Block instead of faking.
+
+Common done-condition for every task: `npm run verify` passes in the touched package(s); for tagged tasks the named E2E scenarios pass via `npm run e2e`; diff ⊆ Scope; docs and env tables updated; logged in `checkup.md`.
+
+---
+
+- [x] **T-080 · E2E harness (build this first)** `[HUMAN-ENV]`
+  - Needs: T-073
+  - Scope: `web-explorer/e2e/**`, `web-explorer/playwright.config.ts`, `web-explorer/scripts/mock-rpc.mjs`, `web-explorer/package.json`, `web-explorer/package-lock.json`, `web-explorer/.env.example`, `docs/review/external-review-2026-11-18.md`, `docs/TESTING.md`
+  - Do: add `@playwright/test`. Playwright config starts the **production build** (`next build && next start`) on a free port, a **mock Solana RPC** (`scripts/mock-rpc.mjs`: JSON-RPC `getHealth`, `getProgramAccounts` returning accounts encoded with the program's real IDL via Anchor's coder — await the encoder, it is async — with CORS headers and switchable modes `ok|down|corrupt|slow` via a `/__mode` endpoint), and uses a separate **test database** from `DATABASE_URL_TEST` (never `DATABASE_URL`). Provide fixtures: `fakeWallet` (injects a `window.phantom.solana` with a real ed25519 keypair using `tweetnacl` inside the page, supports `connect` and `signMessage`), `signedIn` (signs in through the UI), `seededRegistry` (includes names with HTML, unicode, 32-char names, long descriptions). Copy the review findings file into `docs/review/`. `docs/TESTING.md` explains how to run it. Add `npm run e2e`. If `DATABASE_URL_TEST` or the Chromium download is unavailable, write a blocker (do not fake the database).
+  - Done when: a smoke scenario "home page loads and lists seeded programs" passes; `npm run e2e` exits non-zero if the mock RPC is stopped (red-green checked); the test DB is cleaned between scenarios.
+
+- [x] **T-081 · Database migrations** `[HUMAN-ENV]`
+  - Needs: T-080
+  - Scope: `web-explorer/prisma/migrations/**`, `web-explorer/package.json`, `web-explorer/app/api/ready/route.ts`, `setup.md` (env table + new "Database" step only), `web-explorer/README.md`
+  - Do: F-06. Create the initial migration from the schema (`prisma migrate dev --name init` against the test DB) and commit it. Add scripts `db:deploy` (`prisma migrate deploy`) and `db:status`. `/api/ready` must fail (503) when tables are missing (query `users`, not `SELECT 1`). Document in `setup.md`: run `npm run db:deploy` once per database.
+  - Done when: E2E scenario "fresh empty DB → `db:deploy` → app ready (200)" and "empty DB without deploy → ready is 503 with a clear reason" pass.
+
+- [x] **T-082 · Fix registry decoding** `[DATA]`
+  - Needs: T-080
+  - Scope: `web-explorer/lib/solana.ts`, `web-explorer/lib/solana.test.ts`, `web-explorer/lib/registry/**`, `web-explorer/components/registry/registry-explorer.tsx`
+  - Do: F-03, F-20, F-23. Take the account name and program ID from the IDL (no hardcoded `"ProgramEntry"` or `PROGRAM_ID`). Decode each account inside its own try/catch; skip bad accounts and report a `skipped` count. Replace substring-based `mapError` with typed errors (`rpc_unreachable`, `idl_mismatch`, `decode_failed`). Demo data may be shown **only** when the RPC is unreachable, never for decode errors; the banner must say which one happened.
+  - Done when: unit test decodes accounts encoded by Anchor's coder from the real `idl.json` (regression test that fails with the old code); E2E: seeded RPC shows all decoded rows; `corrupt` mode shows the good rows plus a "1 entry could not be read" notice; `down` mode shows the demo banner with the text "RPC unreachable".
+
+- [x] **T-083 · Move chain reads to the server** `[UI]` `[DATA]`
+  - Needs: T-082
+  - Scope: `web-explorer/components/registry/**`, `web-explorer/app/api/programs/route.ts`, `web-explorer/lib/solana.ts`, `web-explorer/lib/registry/**`, `web-explorer/package.json`, `web-explorer/.env.example`, `setup.md` (env table only)
+  - Do: F-04. Add `server-only` and import it in `lib/solana.ts` and `lib/db.ts`. The explorer UI fetches `/api/programs` (with page size and offset controls). Remove the double cache (`lib/solana.ts` plus `serverRegistryCache`): keep one. Stop using `NEXT_PUBLIC_SOLANA_RPC_URL` for reads; remove it from `.env.example` and the env table unless something else needs it.
+  - Done when: `next build` succeeds; `grep -r "coral-xyz/anchor" .next/static` finds nothing; E2E asserts no network request goes to the mock RPC port **from the browser** (only the server talks to it); pagination via UI clicks works.
+
+- [x] **T-084 · Separate client-safe and server-only SIWS code**
+  - Needs: T-083
+  - Scope: `web-explorer/lib/siws/**`, `web-explorer/components/auth/**`, `web-explorer/auth.ts`, `web-explorer/app/api/**` (import paths only)
+  - Do: F-14. Split into `lib/siws/format.ts` (pure: message format/parse, no `db`, no Node `crypto`) and `lib/siws/verify.ts` + `lib/siws/nonce-store.ts` (server-only). Client components import only `format.ts`.
+  - Done when: `next build` passes with `server-only` enforcing the boundary; a test proves `format.ts` has no imports of `db`, `crypto`, or `tweetnacl`.
+
+- [x] **T-085 · Real session guard and edge-safe auth split** `[AUTH]` `[UI]`
+  - Needs: T-084
+  - Scope: `web-explorer/auth.ts`, `web-explorer/auth.config.ts`, `web-explorer/proxy.ts` (replaces `middleware.ts`), `web-explorer/app/profile/page.tsx`, `web-explorer/app/page.tsx`, `web-explorer/components/registry/**`
+  - Do: F-07, F-10 (rename part), F-21. Use the Auth.js split-config pattern (edge-safe `auth.config.ts` without Prisma) so the proxy validates the session token, not just cookie presence. `/profile` is dynamic and also checks `auth()` server-side. Show a visible notice on `/?auth_required=true`. Stop querying the DB on every `jwt` call: load provider names at sign-in/link and on explicit refresh only. Migrate `middleware.ts` → `proxy.ts` per the Next 16 docs (verify against the installed version).
+  - Done when: E2E: junk cookie → `/profile` redirects home with the notice; no cookie → same; valid session → profile renders; `next build` shows no middleware deprecation warning.
+
+- [x] **T-086 · Sign-in UI** `[UI]` `[AUTH]`
+  - Needs: T-085
+  - Scope: `web-explorer/components/auth/**`, `web-explorer/components/registry/header.tsx`, `web-explorer/app/layout.tsx`, `web-explorer/app/programs/page.tsx`, `web-explorer/app/activity/page.tsx`, `web-explorer/auth.ts` (pages config), `web-explorer/package.json`
+  - Do: F-01, F-02. Header "Sign in" opens one dialog with "Continue with GitHub" and wallet options. Signed-in state shows a menu with short address or GitHub name, Profile, and Sign out. Use `next-auth/react` (`SessionProvider`, `signIn`, `signOut`); for wallets call `signIn("solana", { message, signature, redirect: false })` and **trust the returned result**, not the HTTP status. Set `pages.signIn` so users never land on the raw Auth.js page. Wire the buttons on `/programs` and `/activity` to the same dialog. Dialog: focus trap, initial focus, Escape, focus return (F-22), loading and error states, and a clear message when no wallet is installed.
+  - Done when: E2E: click Sign in → choose wallet → header changes to signed-in → reload keeps it → Sign out returns to signed-out; failed signature shows a visible error and does not show "success"; GitHub button navigates to the GitHub authorize URL with the expected `client_id` and `redirect_uri` (assert the request, do not complete OAuth); keyboard-only run through the dialog passes.
+
+- [x] **T-087 · Server hardening for sign-in** `[AUTH]`
+  - Needs: T-086
+  - Scope: `web-explorer/auth.ts`, `web-explorer/lib/siws/**`, `web-explorer/app/api/auth/nonce/route.ts`, `web-explorer/app/api/account/link/route.ts`, `web-explorer/lib/http/**`, `web-explorer/lib/env.ts`, `web-explorer/.env.example`, `setup.md` (env table only)
+  - Do: F-08, F-09. Expected domain and URI come from the configured `AUTH_URL` (env-validated), never from request headers. Remove the in-memory nonce fallback: if the DB is down the nonce route returns 503 `auth_unavailable` (and logs). Purge expired nonces opportunistically on create (bounded delete). One rate limiter implementation (`lib/http`) used by nonce, link, and unlink routes; client IP only trusted from a proxy header when `TRUST_PROXY=1`; limiter state has a size cap and eviction. Document that in-memory limiting is per-instance and name the swap point.
+  - Done when: test against the real test DB: valid / replay / wrong domain (message domain ≠ `AUTH_URL` host) / expired / bad signature / unknown nonce / 8 concurrent uses (exactly one succeeds); DB-down returns 503 not 200; E2E rate-limit scenario returns 429 after the limit and shows a friendly message in the dialog.
+
+- [x] **T-088 · My Programs, Activity and Profile** `[UI]` `[DATA]` `[AUTH]`
+  - Needs: T-087
+  - Scope: `web-explorer/app/programs/**`, `web-explorer/app/activity/**`, `web-explorer/app/profile/**`, `web-explorer/app/api/programs/route.ts`, `web-explorer/lib/registry/**`, `web-explorer/components/registry/**`
+  - Do: F-05. `/programs` ("My Programs"): signed-out → prompt that opens the sign-in dialog; signed-in → programs whose authority is one of the user's **linked wallets** (the server resolves wallets from the session; the client never sends the authority for this view), with a clear empty state. Profile page shows the same list under the linked identities. `/activity`: derive "recent registrations and updates" from registry entries sorted by `lastUpdated`; remove the claim of "live events" unless it is true. Remove or relabel anything that is not implemented.
+  - Done when: E2E: sign in with the fake wallet whose address is the authority of two seeded programs → exactly those two appear; a second wallet sees none; signed-out sees the prompt; `/activity` shows seeded entries in `lastUpdated` order.
+
+- [x] **T-089 · Link and unlink hardening** `[AUTH]` `[UI]`
+  - Needs: T-088
+  - Scope: `web-explorer/lib/accounts/**`, `web-explorer/app/api/account/**`, `web-explorer/auth.ts`, `web-explorer/app/profile/**`
+  - Do: F-12, F-13. Unlink inside a transaction that locks the user's identity rows (or serializable isolation) so concurrent unlinks cannot leave zero. Link catches unique-violation and returns 409. Implement **GitHub linking for a signed-in user** with a signed, short-lived "link intent" so the `signIn` callback attaches the GitHub identity to the **current user** instead of creating a new one; refuse if that GitHub identity belongs to another user.
+  - Done when: real-DB test: two concurrent unlinks of a two-identity user leave exactly one identity; link of an identity owned by another user returns 409; E2E: wallet-first user links a second wallet through the Profile UI and unlinks it; trying to unlink the last identity is refused in the UI with the reason shown; GitHub linking flow is covered by a test of the callback with a fake GitHub profile (the OAuth redirect itself is not run).
+
+- [x] **T-090 · Build quality gates and headers**
+  - Needs: T-089
+  - Scope: `web-explorer/next.config.mjs`, `web-explorer/proxy.ts`, `web-explorer/app/layout.tsx`, `web-explorer/public/fonts/**`, `web-explorer/package.json`, `web-explorer/package-lock.json`, any files with type errors
+  - Do: F-10, F-11. Remove `ignoreBuildErrors` and fix the resulting type errors. One source of security headers. Real CSP with a per-request nonce (`default-src 'self'`; scripts only self + nonce; `connect-src 'self'`; `frame-ancestors 'none'`; allow only what the app needs, listed in `docs/SECURITY.md`). Replace `next/font/google` with `next/font/local` using font files committed under `public/fonts` (pick a sans and a mono with permissive licenses and record the licenses in `docs/DESIGN.md`) so builds work offline. Align `@coral-xyz/anchor` (or its renamed successor) with the program's Anchor version; if the TS package name changed in this Anchor version, verify on npm before changing.
+  - Done when: `next build` runs type validation with zero errors; offline build works (documented command with network disabled, or a test that fails on any request to `fonts.googleapis.com`); E2E asserts the CSP header is present, scripts still run, and the browser console has zero CSP violations on every page.
+
+- [x] **T-091 · UI polish fixes** `[UI]`
+  - Needs: T-090
+  - Scope: `web-explorer/app/globals.css`, `web-explorer/styles/**`, `web-explorer/components/**`, `web-explorer/app/layout.tsx`, `web-explorer/app/not-found.tsx`, `web-explorer/lib/mock-data.ts`
+  - Do: F-15 to F-19. Style `.skip-link` (hidden until focused). Fix "vv". Add `<main>` to the 404 page. Load analytics only when running on Vercel or when an explicit env flag is set. Site URL and publisher in metadata come from env (`NEXT_PUBLIC_SITE_URL`), with no placeholder values.
+  - Done when: E2E: skip link is not visible until Tab is pressed, then visible and working; version text never starts with "vv"; 404 has a `main` landmark; no console errors on any page when not on Vercel; metadata contains no `solanapilot-dev`.
+
+- [x] **T-092 · Responsive, states and accessibility E2E** `[UI]`
+  - Needs: T-091
+  - Scope: `web-explorer/e2e/**`, `web-explorer/package.json`, components only for fixes the tests reveal
+  - Do: add `@axe-core/playwright`. Scenarios: 390×844 mobile (no horizontal scroll, readable list, 44px touch targets for primary actions), 1280 desktop, dark and light, RPC `down` / `corrupt` / `slow` (loading state visible, then data), empty search, keyboard-only navigation of the whole header, `prefers-reduced-motion`. Axe must report zero serious or critical violations on `/`, `/programs`, `/activity`, `/profile` (signed in), `/nope`. Save screenshots (dark/light × desktop/mobile) of each page to `docs/release/screens/`.
+  - Done when: all scenarios pass; screenshots exist and are listed in the commit body for the human to review.
+
+- [x] **T-093 · Chat webview in a real browser** `[UI]`
+  - Needs: T-092
+  - Scope: `src/chat/**`, `media/**`, `e2e-webview/**`, `package.json`, `package-lock.json`, `docs/TESTING.md`
+  - Do: add `@playwright/test` at the root. Render the real HTML produced by the webview builder in Chromium with a stubbed `acquireVsCodeApi` and a scripted message feed that replays pipeline events (plan → generate → build error → fix → test → review → confirm deploy → done, plus an error and a budget-exhausted run). Drive it with clicks and typing: send a message, approve a plan, cancel a run, switch provider/model, open the error details. Run in a VS Code light theme and dark theme by setting the `--vscode-*` variables. Check the CSP has no violations and no inline scripts run.
+  - Done when: scenarios pass in both themes; screenshots saved to `docs/release/screens/webview-*.png`; a test proves an untrusted message from the extension (unknown type, oversize text) is ignored without breaking the UI.
+
+- [x] **T-094 · Extension host smoke test** `[HUMAN-ENV]`
+  - Needs: T-093
+  - Scope: `src/test-host/**`, `package.json`, `package-lock.json`, `docs/TESTING.md`
+  - Do: add `@vscode/test-electron`. A smoke test launches a real VS Code, activates the extension, asserts every contributed command exists and `SolanaPilot: Show Logs` and `Test Connection` (mock provider) run without throwing, and that deactivation leaves no open handles. If the VS Code download or a display is unavailable, write a blocker with the exact error (do not skip silently).
+  - Done when: smoke test passes locally, or is documented as blocked with a manual checklist added to `setup.md` section 8.
+
+- [x] **T-095 · Contract/IDL parity check**
+  - Needs: T-082
+  - Scope: `scripts/check-idl-sync.mjs`, `package.json`, `web-explorer/package.json`, `docs/CONTRACT.md`
+  - Do: `check:idl-sync` fails if `idl/solanapilot_registry.json` and `web-explorer/lib/idl.json` differ, or if the IDL `address` differs from `declare_id!` in `lib.rs` or from `docs/deployments.md`. Add it to root `verify`. Document the "after any program change" checklist in `docs/CONTRACT.md`.
+  - Done when: deliberately editing one file makes `verify` fail (red-green checked).
+
+- [x] **T-096 · Final E2E audit**
+  - Needs: T-092, T-093, T-094, T-095
+  - Scope: `docs/READINESS.md`, `docs/release/**`, `CHANGELOG.md`, `setup.md` (sections 4, 5, 8 only)
+  - Do: run the full suite from a clean clone (`npm ci`, `db:deploy`, `verify`, `e2e`, webview e2e, `anchor test`). Update `docs/READINESS.md`: for every finding F-01…F-23 write fixed / not fixed, the commit hash, and the E2E scenario name that proves it. Update `setup.md` env table, Playwright browser install, test DB creation, and GitHub OAuth steps to match reality. List anything still unverified.
+  - Done when: every finding has a status and evidence; a clean-clone run is recorded in `docs/release/clean-clone-run.md`; unresolved items are in `BLOCKERS.md`.
+
+---
+
 ### Task proposals from the agent
 
 (Append new proposals here as `- P-001: …`. Do not start them; the human decides.)
+
+- P-001 (DONE d03b40b, see checkup.md): Drive the chat webview's pipeline panel from the real agent engine. Today the chat's Agent mode is a single generate → preview → write call (`src/chat/handlers/ask.ts`) and never runs `PipelineMachine` (`src/agent/pipeline.ts`), so no `pipelineStage` / `budget` / `buildLog` / `reviewFindings` / `receipt` events are sent and the panel stays hidden. The webview side and protocol exist and are E2E-tested (T-093). Needs `src/agent/**` + `src/chat/handlers/**` scope. Also: real cancellation of the in-flight provider request (today a cancelled run's late result is only discarded).

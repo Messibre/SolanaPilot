@@ -1,198 +1,224 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { User, Wallet, Github, Trash2, Plus, ShieldCheck } from "lucide-react";
-import { WalletModal } from "@/components/auth/wallet-modal";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { signIn, useSession } from "next-auth/react";
+import { Github, Loader2, Plus, ShieldCheck, Trash2, User, Wallet } from "lucide-react";
+import { detectWallets, requestWalletSignature, shortAddress, WalletFlowError, type WalletOption } from "@/components/auth/wallet";
 
-interface IdentityItem {
+export interface ProfileIdentity {
   id: string;
   provider: string;
   providerAccountId: string;
 }
 
-export function ProfileView() {
-  const [identities, setIdentities] = useState<IdentityItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
+interface ProfileProgram {
+  programId: string;
+  programName: string;
+}
 
-  async function loadIdentities() {
-    setIsLoading(true);
-    setErrorMessage(null);
+interface ProfileViewProps {
+  initialIdentities: ProfileIdentity[];
+  /** Resolved on the server from the user's linked wallets; null = registry unavailable. */
+  programs: ProfileProgram[] | null;
+  linkError: string | null;
+}
+
+const BUTTON =
+  "inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-2 px-3 text-xs font-medium text-foreground hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50";
+
+function describe(identity: ProfileIdentity): string {
+  return identity.provider === "solana" ? shortAddress(identity.providerAccountId) : `GitHub #${identity.providerAccountId}`;
+}
+
+export function ProfileView({ initialIdentities, programs, linkError }: ProfileViewProps) {
+  const router = useRouter();
+  const { update } = useSession();
+  const [identities, setIdentities] = useState<ProfileIdentity[]>(initialIdentities);
+  const [wallets, setWallets] = useState<WalletOption[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    linkError === "github_in_use" ? "That GitHub account is already linked to another SolanaPilot account." : null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => setWallets(detectWallets()), []);
+
+  const hasGitHub = identities.some((i) => i.provider === "github");
+
+  async function reload() {
+    const res = await fetch("/api/account/identities", { cache: "no-store" });
+    if (res.ok) setIdentities(((await res.json()) as { identities: ProfileIdentity[] }).identities);
+    await update(); // refresh the provider list carried in the session (loaded on explicit update only)
+    router.refresh(); // server-rendered program list depends on linked wallets
+  }
+
+  async function linkWallet(w: WalletOption) {
+    setError(null);
+    setNotice(null);
+    setBusy(`wallet:${w.key}`);
     try {
-      const res = await fetch("/api/account/identities");
-      if (res.status === 401) {
-        setIdentities([]);
-        return;
-      }
-      if (!res.ok) {
-        throw new Error("Failed to load linked identities.");
-      }
-      const data = await res.json();
-      setIdentities(data.identities ?? []);
+      const signed = await requestWalletSignature(w.key);
+      const res = await fetch("/api/account/link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "solana", message: signed.message, signature: signed.signature }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(body.error ?? "Linking failed.");
+      setNotice(`Linked wallet ${shortAddress(signed.address)}.`);
+      await reload();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to load profile.");
+      setError(err instanceof WalletFlowError || err instanceof Error ? err.message : "Linking failed.");
     } finally {
-      setIsLoading(false);
+      setBusy(null);
     }
   }
 
-  useEffect(() => {
-    loadIdentities();
-  }, []);
-
-  async function handleUnlink(provider: string, providerAccountId: string) {
-    setErrorMessage(null);
-    setActionMessage(null);
-
-    if (identities.length <= 1) {
-      setErrorMessage("Cannot unlink your only remaining sign-in identity.");
-      return;
+  async function linkGitHub() {
+    setError(null);
+    setBusy("github");
+    try {
+      const res = await fetch("/api/account/link/github", { method: "POST" });
+      if (!res.ok) throw new Error("Could not start GitHub linking. Please try again.");
+      await signIn("github", { redirectTo: "/profile" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start GitHub linking.");
+      setBusy(null);
     }
+  }
 
+  async function unlink(identity: ProfileIdentity) {
+    setError(null);
+    setNotice(null);
+    setBusy(`unlink:${identity.id}`);
     try {
       const res = await fetch("/api/account/unlink", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, providerAccountId }),
+        body: JSON.stringify({ provider: identity.provider, providerAccountId: identity.providerAccountId }),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? "Failed to unlink identity.");
-      }
-
-      setActionMessage(`Successfully unlinked ${provider} identity.`);
-      await loadIdentities();
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(body.error ?? "Unlinking failed.");
+      setNotice(`Unlinked ${describe(identity)}.`);
+      await reload();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Unlink failed.");
+      setError(err instanceof Error ? err.message : "Unlinking failed.");
+    } finally {
+      setBusy(null);
     }
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="p-6 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]">
-        <div className="flex items-center gap-4 pb-6 border-b border-[var(--border)]">
-          <div className="w-12 h-12 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border)] flex items-center justify-center text-[var(--accent)]">
-            <User className="size-6" />
+    <div className="mx-auto max-w-2xl space-y-6">
+      <section aria-labelledby="profile-title" className="rounded-lg border border-border bg-surface p-6">
+        <div className="flex items-center gap-4 border-b border-border pb-6">
+          <div className="flex size-12 items-center justify-center rounded-lg border border-border bg-surface-2 text-accent">
+            <User className="size-6" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-[var(--fg-default)]">
+            <h1 id="profile-title" className="text-lg font-semibold text-foreground">
               Developer Profile & Identities
             </h1>
-            <p className="text-xs text-[var(--fg-muted)]">
-              Manage your linked authentication providers. Link both Solana and GitHub to verify program authorship.
+            <p className="text-xs text-text-muted">
+              Sign-in methods linked to this account. Link a wallet to see the programs it registered.
             </p>
           </div>
         </div>
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="mt-4 p-3 text-xs text-[var(--danger)] bg-[var(--danger)]/10 border border-[var(--danger)]/20 rounded"
-          >
-            {errorMessage}
-          </div>
+        {error && (
+          <p role="alert" className="mt-4 rounded border border-danger/40 px-3 py-2 text-xs text-danger">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="mt-4 rounded border border-success/40 px-3 py-2 text-xs text-foreground">
+            {notice}
+          </p>
         )}
 
-        {actionMessage && (
-          <div
-            role="status"
-            className="mt-4 p-3 text-xs text-[var(--success)] bg-[var(--success)]/10 border border-[var(--success)]/20 rounded"
-          >
-            {actionMessage}
-          </div>
-        )}
+        <div className="mt-6 space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <ShieldCheck className="size-4 text-accent" aria-hidden="true" />
+            Linked sign-in methods ({identities.length})
+          </h2>
 
-        <div className="mt-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-[var(--fg-default)] flex items-center gap-2">
-              <ShieldCheck className="size-4 text-[var(--accent)]" />
-              Linked Sign-In Methods ({identities.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => setIsWalletModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-[var(--border)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[var(--fg-default)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors"
-            >
-              <Plus className="size-3.5" />
-              Link Solana Wallet
-            </button>
-          </div>
-
-          {isLoading ? (
-            <div className="py-8 text-center text-xs text-[var(--fg-muted)]">
-              Loading identities...
-            </div>
-          ) : identities.length === 0 ? (
-            <div className="py-8 text-center rounded border border-dashed border-[var(--border)] p-6 space-y-3">
-              <p className="text-xs text-[var(--fg-muted)]">
-                No identities linked yet. Connect a Solana wallet or sign in with GitHub to link your account.
-              </p>
-              <button
-                type="button"
-                onClick={() => setIsWalletModalOpen(true)}
-                className="px-4 py-2 text-xs font-medium rounded bg-[var(--accent)] text-white hover:opacity-90 transition-opacity"
-              >
-                Sign In with Solana
-              </button>
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-md">
-              {identities.map((identity) => (
-                <div
-                  key={identity.id}
-                  className="flex items-center justify-between p-3 bg-[var(--bg-card)] hover:bg-[var(--bg-elevated)]/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="p-2 rounded bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--fg-default)]">
-                      {identity.provider === "github" ? (
-                        <Github className="size-4" />
-                      ) : (
-                        <Wallet className="size-4 text-[var(--accent)]" />
-                      )}
-                    </span>
-                    <div>
-                      <div className="text-xs font-semibold capitalize text-[var(--fg-default)]">
-                        {identity.provider}
-                      </div>
-                      <div className="font-mono text-xs text-[var(--fg-muted)]">
-                        {identity.provider === "solana"
-                          ? `${identity.providerAccountId.slice(0, 6)}...${identity.providerAccountId.slice(-6)}`
-                          : identity.providerAccountId}
-                      </div>
-                    </div>
+          <ul aria-label="Linked sign-in methods" className="divide-y divide-border rounded-md border border-border">
+            {identities.map((identity) => (
+              <li key={identity.id} className="flex items-center justify-between gap-3 p-3">
+                <div className="flex items-center gap-3">
+                  <span className="rounded border border-border bg-surface-2 p-2" aria-hidden="true">
+                    {identity.provider === "github" ? <Github className="size-4" /> : <Wallet className="size-4 text-accent" />}
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold capitalize text-foreground">{identity.provider}</div>
+                    <div className="font-mono text-xs text-text-muted">{describe(identity)}</div>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={identities.length <= 1}
-                    onClick={() => handleUnlink(identity.provider, identity.providerAccountId)}
-                    title={
-                      identities.length <= 1
-                        ? "Cannot unlink your only sign-in method"
-                        : `Unlink ${identity.provider}`
-                    }
-                    className="p-1.5 text-[var(--fg-muted)] hover:text-[var(--danger)] rounded hover:bg-[var(--danger)]/10 disabled:opacity-30 disabled:hover:text-[var(--fg-muted)] disabled:hover:bg-transparent transition-colors"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void unlink(identity)}
+                  disabled={busy !== null}
+                  aria-label={`Unlink ${identity.provider} ${describe(identity)}`}
+                  className="inline-flex size-9 items-center justify-center rounded text-text-muted hover:bg-surface-2 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                >
+                  {busy === `unlink:${identity.id}` ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <div className="flex flex-wrap gap-2 pt-2" role="group" aria-label="Link another sign-in method">
+            {wallets
+              .filter((w) => w.installed)
+              .map((w) => (
+                <button key={w.key} type="button" className={BUTTON} disabled={busy !== null} onClick={() => void linkWallet(w)}>
+                  {busy === `wallet:${w.key}` ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Plus className="size-3.5" aria-hidden="true" />
+                  )}
+                  Link {w.name} wallet
+                </button>
               ))}
-            </div>
+            {!hasGitHub && (
+              <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => void linkGitHub()}>
+                <Github className="size-3.5" aria-hidden="true" />
+                Link GitHub
+              </button>
+            )}
+          </div>
+          {wallets.length > 0 && wallets.every((w) => !w.installed) && (
+            <p className="text-xs text-text-muted">Install a Solana wallet (Phantom, Solflare or Backpack) to link one.</p>
           )}
         </div>
-      </div>
+      </section>
 
-      <WalletModal
-        isOpen={isWalletModalOpen}
-        onClose={() => setIsWalletModalOpen(false)}
-        onSuccess={async () => {
-          setActionMessage("Wallet successfully authenticated!");
-          await loadIdentities();
-        }}
-      />
+      <section aria-labelledby="my-programs-title" className="space-y-3 rounded-lg border border-border bg-surface p-6">
+        <h2 id="my-programs-title" className="text-sm font-medium text-foreground">
+          Programs registered by your wallets
+        </h2>
+        {programs === null ? (
+          <p role="alert" className="text-xs text-danger">The registry is unavailable right now.</p>
+        ) : programs.length === 0 ? (
+          <p className="text-xs text-text-muted">No programs registered by your linked wallets yet.</p>
+        ) : (
+          <ul aria-label="Your programs" className="divide-y divide-border rounded-md border border-border">
+            {programs.map((p) => (
+              <li key={p.programId} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="font-medium text-foreground">{p.programName}</span>
+                <span className="font-mono text-text-muted">
+                  {p.programId.slice(0, 6)}…{p.programId.slice(-6)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

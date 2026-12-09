@@ -219,13 +219,18 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:secrets": "node -e \"import('./scripts/check-secrets.mjs').then(m => { const f = m.runSecretScan().filter(x => !x.file.includes('.test.')); if (f.length) { f.forEach(x => console.error('  ' + x.file + ':' + x.line + ' [' + x.rule + ']')); process.exit(1); } else { console.log('Secret check: OK (no secrets detected)'); } })\"",
     "check:adrs": "node scripts/check-adrs.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run check:boundaries && npm run check:secrets && npm run check:adrs && npm run test"
+    "verify": "npm run typecheck && npm run lint && npm run check:boundaries && npm run check:secrets && npm run check:adrs && npm run check:idl-sync && npm run test",
+    "check:idl-sync": "node scripts/check-idl-sync.mjs",
+    "e2e:webview": "playwright test -c e2e-webview/playwright.config.ts",
+    "test:host": "npm run esbuild-base && esbuild src/test-host/run.ts src/test-host/suite.ts --bundle --outdir=out/test-host --external:vscode --external:@vscode/test-electron --format=cjs --platform=node --target=node18 && node out/test-host/run.js"
   },
   "devDependencies": {
+    "@playwright/test": "~1.63.0",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.84.0",
     "@typescript-eslint/eslint-plugin": "^6.9.0",
     "@typescript-eslint/parser": "^6.9.0",
+    "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.19.5",
     "eslint": "^8.51.0",
     "prettier": "^3.9.10",
