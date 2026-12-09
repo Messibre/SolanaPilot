@@ -566,7 +566,7 @@ Common done-condition for every task: `npm run verify` passes in the touched pac
   - Do: `check:idl-sync` fails if `idl/solanapilot_registry.json` and `web-explorer/lib/idl.json` differ, or if the IDL `address` differs from `declare_id!` in `lib.rs` or from `docs/deployments.md`. Add it to root `verify`. Document the "after any program change" checklist in `docs/CONTRACT.md`.
   - Done when: deliberately editing one file makes `verify` fail (red-green checked).
 
-- [ ] **T-096 · Final E2E audit**
+- [x] **T-096 · Final E2E audit**
   - Needs: T-092, T-093, T-094, T-095
   - Scope: `docs/READINESS.md`, `docs/release/**`, `CHANGELOG.md`, `setup.md` (sections 4, 5, 8 only)
   - Do: run the full suite from a clean clone (`npm ci`, `db:deploy`, `verify`, `e2e`, webview e2e, `anchor test`). Update `docs/READINESS.md`: for every finding F-01…F-23 write fixed / not fixed, the commit hash, and the E2E scenario name that proves it. Update `setup.md` env table, Playwright browser install, test DB creation, and GitHub OAuth steps to match reality. List anything still unverified.
