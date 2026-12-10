@@ -13,7 +13,7 @@ export function Footer() {
           <div className="text-center sm:text-left">
             <p className="font-semibold text-foreground text-sm">SolanaPilot Registry</p>
             <p className="text-xs text-text-muted mt-0.5">
-              Anchor 0.31 on Solana devnet
+              Anchor 1.2.2 on Solana devnet
             </p>
           </div>
 
