@@ -3,7 +3,7 @@
   "displayName": "SolanaPilot",
   "description": "AI-powered Solana smart contract generator with devnet deployment and React frontend scaffolding.",
   "version": "1.0.0",
-  "publisher": "solanapilot-dev",
+  "publisher": "@Messibre",
   "license": "MIT",
   "keywords": [
     "solana",
