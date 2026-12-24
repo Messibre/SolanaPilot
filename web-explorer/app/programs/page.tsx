@@ -1,99 +1,94 @@
-import { Metadata } from "next";
-import { NOINDEX } from "@/lib/site";
-import { FolderCode } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
 import { auth } from "@/auth";
-import { Header, MobileNav } from "@/components/registry/header";
-import { Footer } from "@/components/registry/footer";
-import { StaleNotice } from "@/components/registry/stale-notice";
-import { ProgramTable } from "@/components/registry/program-table";
 import { SignInButton } from "@/components/auth/header-auth";
-import { REGISTRY_ERROR_TEXT } from "@/lib/registry";
+import { StaleNotice } from "@/components/notice";
+import { Message, NoRegistry } from "@/components/registry/message";
+import { ProgramTable } from "@/components/registry/program-table";
+import { PageHeader } from "@/components/site/page-header";
+import { buttonClass } from "@/components/ui/button";
 import { programsForUser } from "@/lib/registry/server";
+import { NOINDEX, START_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "My Programs | SolanaPilot Registry",
-  description: "Programs registered on the SolanaPilot registry by the wallets linked to your account.",
+  title: "My Programs",
+  description: "Programs registered in the SolanaPilot registry by the wallets linked to your account.",
   robots: NOINDEX,
 };
 
 // Depends on the session: rendered per request.
 export const dynamic = "force-dynamic";
 
-const PRIMARY_BUTTON =
-  "inline-flex h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-medium text-accent-fg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2";
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function SignedOut() {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-border bg-surface px-4 py-16 text-center">
-      <div className="mb-3 flex size-12 items-center justify-center rounded-lg border border-border bg-surface-2" aria-hidden="true">
-        <FolderCode className="size-6 text-accent" />
-      </div>
-      <h1 className="mb-1 text-xl font-semibold text-foreground">{title}</h1>
-      {children}
-    </div>
+    <Message title="You are not signed in" action={<SignInButton variant="main" />}>
+      Sign in with a Solana wallet to see the programs registered by that wallet. You sign a message. No transaction is sent, and it costs nothing.
+    </Message>
+  );
+}
+
+function NoWallet() {
+  return (
+    <Message
+      title="No Solana wallet is linked"
+      action={
+        <Link href="/profile" className={buttonClass("main")}>
+          Link a wallet
+        </Link>
+      }
+    >
+      Programs belong to wallets, and your account has none yet. Link the wallet that you deploy with.
+    </Message>
+  );
+}
+
+function NoPrograms({ hasMany }: { hasMany: boolean }) {
+  return (
+    <Message
+      title={`No programs registered by your linked wallet${hasMany ? "s" : ""} yet`}
+      action={
+        <>
+          <a href={START_URL} className={buttonClass()}>
+            How to build one
+          </a>
+          <Link href="/profile" className={buttonClass()}>
+            Link another wallet
+          </Link>
+        </>
+      }
+    >
+      SolanaPilot adds a program to the registry after a deploy, when you agree. Did you deploy with another wallet? Then link that one.
+    </Message>
+  );
+}
+
+async function MyPrograms({ userId }: { userId: string }) {
+  const { wallets, registry } = await programsForUser(userId);
+  if (wallets.length === 0) return <NoWallet />;
+  if (!registry.ok) return <NoRegistry code={registry.code} retryHref="/programs" />;
+  return (
+    <>
+      {registry.isStale && (
+        <div className="mb-6">
+          <StaleNotice readAt={registry.readAt} />
+        </div>
+      )}
+      {registry.entries.length === 0 ? (
+        <NoPrograms hasMany={wallets.length > 1} />
+      ) : (
+        <ProgramTable programs={registry.entries} label="Your programs" />
+      )}
+    </>
   );
 }
 
 export default async function MyProgramsPage() {
   const session = await auth();
   const userId = session?.user?.id;
-  const result = userId ? await programsForUser(userId) : null;
-
   return (
-    <>
-      <a href="#main-content" className="skip-link">
-        Skip to main content
-      </a>
-
-      <div className="min-h-screen flex flex-col bg-bg text-text">
-        <Header />
-
-        <main id="main-content" className="flex-1 container mx-auto px-4 py-8 pb-24 md:pb-8" tabIndex={-1}>
-          {!result ? (
-            <Panel title="My Programs">
-              <p className="mb-5 max-w-sm text-xs text-text-muted">
-                Sign in with a Solana wallet to see the programs registered by that wallet.
-              </p>
-              <SignInButton label="Sign in" className={PRIMARY_BUTTON} />
-            </Panel>
-          ) : !result.ok ? (
-            <Panel title="My Programs">
-              <p role="alert" className="max-w-sm text-xs text-danger">
-                {REGISTRY_ERROR_TEXT[result.code]}. Your programs cannot be listed right now.
-              </p>
-            </Panel>
-          ) : result.wallets.length === 0 ? (
-            <Panel title="My Programs">
-              <p className="max-w-sm text-xs text-text-muted">
-                No Solana wallet is linked to your account yet. Link one on your Profile page to see the
-                programs it registered.
-              </p>
-            </Panel>
-          ) : result.programs.length === 0 ? (
-            <Panel title="My Programs">
-              <p className="max-w-sm text-xs text-text-muted">
-                No programs registered by your linked wallet{result.wallets.length > 1 ? "s" : ""} yet. Register one
-                from the SolanaPilot VS Code extension.
-              </p>
-            </Panel>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-foreground">My Programs</h1>
-                <p className="text-xs sm:text-sm text-text-muted">
-                  {result.programs.length} program{result.programs.length === 1 ? "" : "s"} registered by your linked
-                  wallet{result.wallets.length > 1 ? "s" : ""}.
-                </p>
-              </div>
-              {result.isStale && result.readAt && <StaleNotice readAt={result.readAt} />}
-              <ProgramTable programs={result.programs} />
-            </div>
-          )}
-        </main>
-
-        <Footer />
-        <MobileNav />
-      </div>
-    </>
+    <div className="wrap">
+      <PageHeader title="My Programs">What your wallets have registered. Only you see this page. The programs themselves are public.</PageHeader>
+      {userId ? <MyPrograms userId={userId} /> : <SignedOut />}
+    </div>
   );
 }

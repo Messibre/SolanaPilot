@@ -1,213 +1,157 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { signIn, useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import { Github, Loader2, Wallet, X } from "lucide-react";
-import { detectWallets, requestWalletSignature, WalletFlowError, type WalletKey, type WalletOption } from "./wallet";
-import { SIGN_IN_STATEMENT } from "@/lib/siws/format";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { buttonClass } from "@/components/ui/button";
+import { useSignIn, type SignInStatus } from "./use-sign-in";
+import { detectWallets, type WalletKey, type WalletOption } from "./wallet";
 
-type Status = "idle" | "connecting" | "signing" | "verifying" | "redirecting";
-
-const STATUS_TEXT: Record<Exclude<Status, "idle">, string> = {
+const STATUS_TEXT: Record<Exclude<SignInStatus, "idle">, string> = {
   connecting: "Connecting to your wallet…",
   signing: "Waiting for your signature in the wallet…",
-  verifying: "Verifying signature…",
-  redirecting: "Redirecting to GitHub…",
+  verifying: "Checking the signature…",
+  redirecting: "Opening GitHub…",
 };
 
 const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-interface SignInDialogProps {
-  open: boolean;
-  onClose: () => void;
-}
-
-/**
- * One sign-in dialog for the whole app (F-01, F-02, F-22): GitHub + Solana wallets.
- * Accessible: focus moves in on open, Tab is trapped, Escape closes, focus returns to the opener.
- */
-export function SignInDialog({ open, onClose }: SignInDialogProps) {
-  const router = useRouter();
-  const { update } = useSession();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const [wallets, setWallets] = useState<WalletOption[]>([]);
-  const [status, setStatus] = useState<Status>("idle");
-  const [error, setError] = useState<string | null>(null);
-  const busy = status !== "idle";
-
-  const close = useCallback(() => {
-    if (status === "verifying") return; // do not abandon an in-flight verification
-    onClose();
-  }, [onClose, status]);
-
-  // Open: remember the opener, detect wallets, move focus into the dialog.
+/** Moves the focus in, keeps it inside, stops the page behind from scrolling, and gives the focus back. */
+function useModal(dialog: RefObject<HTMLDivElement | null>, onEscape: () => void) {
   useEffect(() => {
-    if (!open) return;
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setWallets(detectWallets());
-    setStatus("idle");
-    setError(null);
-    const t = window.setTimeout(() => {
-      dialogRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    }, 0);
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    dialog.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
-      window.clearTimeout(t);
-      returnFocusRef.current?.focus();
+      document.body.style.overflow = overflow;
+      opener?.focus();
     };
-  }, [open]);
+  }, [dialog]);
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close();
+  return (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onEscape();
       return;
     }
-    if (e.key !== "Tab" || !dialogRef.current) return;
-    const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (items.length === 0) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
+    const items = Array.from(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    const [from, to] = event.shiftKey ? [items.at(0), items.at(-1)] : [items.at(-1), items.at(0)];
+    if (event.key !== "Tab" || !to || document.activeElement !== from) return;
+    event.preventDefault();
+    to.focus();
   };
+}
 
-  async function withWallet(key: WalletKey) {
-    setError(null);
-    try {
-      const signed = await requestWalletSignature(key, SIGN_IN_STATEMENT, (step) => setStatus(step));
-      setStatus("verifying");
-      const result = await signIn("solana", {
-        message: signed.message,
-        signature: signed.signature,
-        redirect: false,
-      });
-      // Trust the returned result, not the HTTP status (F-02).
-      if (!result || result.error || !result.ok) {
-        setStatus("idle");
-        setError(
-          result?.error === "RateLimited"
-            ? "Too many sign-in attempts. Please wait a minute and try again."
-            : "Your wallet signature could not be verified. Please try again.",
-        );
-        return;
-      }
-      // Refresh the client session explicitly; signIn's own background refresh was seen not to land
-      // under heavy load, leaving the header signed out although the session cookie was set.
-      await update();
-      setStatus("idle");
-      onClose();
-      router.refresh();
-    } catch (err) {
-      setStatus("idle");
-      setError(err instanceof WalletFlowError ? err.message : "Sign-in failed. Please try again.");
-    }
-  }
+const CHOICE = "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-base disabled:cursor-not-allowed";
 
-  async function withGitHub() {
-    setError(null);
-    setStatus("redirecting");
-    try {
-      await signIn("github", { redirectTo: window.location.href });
-    } catch {
-      setStatus("idle");
-      setError("Could not start GitHub sign-in. Please try again.");
-    }
-  }
+function WalletChoices({ wallets, isBusy, onChoose }: { wallets: WalletOption[]; isBusy: boolean; onChoose: (key: WalletKey) => void }) {
+  return (
+    <div role="group" aria-label="Solana wallets" className="mt-1">
+      {wallets.map((w) => (
+        <button
+          key={w.key}
+          type="button"
+          disabled={isBusy || !w.installed}
+          onClick={() => onChoose(w.key)}
+          className={`${CHOICE} hover:bg-surface-2 disabled:bg-transparent disabled:text-text-muted`}
+        >
+          <Wallet className="size-4 text-text-muted" aria-hidden="true" />
+          {w.name}
+          <span className="ml-auto text-sm text-text-muted">{w.installed ? "Ready" : "Not installed"}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
-  if (!open) return null;
+function DialogHead({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <div className="flex items-center justify-between">
+        <h2 id="sign-in-title" className="text-lg">
+          Sign in
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close sign-in dialog"
+          className="-mr-2 inline-flex size-11 items-center justify-center rounded-lg text-text-muted hover:bg-surface-2 hover:text-text"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <p id="sign-in-desc" className="mt-1 text-sm text-text-muted">
+        You only need this to see your own programs. A wallet asks you to sign a message. It never sends a transaction, and it costs nothing.
+      </p>
+    </>
+  );
+}
 
-  const noWallets = wallets.length > 0 && wallets.every((w) => !w.installed);
+function Progress({ status, error }: { status: SignInStatus; error: string | null }) {
+  return (
+    <>
+      <div aria-live="polite" className="text-sm text-text-muted">
+        {status !== "idle" && (
+          <span className="mt-4 flex items-center gap-2">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            {STATUS_TEXT[status]}
+          </span>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function DialogBody({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const { status, error, withWallet, withGitHub } = useSignIn(onClose);
+  const [wallets] = useState(detectWallets);
+  const isBusy = status !== "idle";
+  const close = () => {
+    if (status !== "verifying") onClose(); // do not abandon an in-flight verification
+  };
+  const onKeyDown = useModal(dialog, close);
+  // The pressed button is disabled now and would lose the focus to the page behind.
+  useEffect(() => {
+    if (isBusy) dialog.current?.focus();
+  }, [isBusy]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div
-        ref={dialogRef}
+        ref={dialog}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="sign-in-title"
         aria-describedby="sign-in-desc"
         onKeyDown={onKeyDown}
-        className="w-full max-w-sm space-y-4 rounded-lg border border-border bg-surface p-5 text-foreground shadow-xl"
+        className="m-auto w-full max-w-sm rounded-lg border border-control-border bg-surface p-5 focus:outline-none"
       >
-        <div className="flex items-center justify-between">
-          <h2 id="sign-in-title" className="text-base font-semibold">
-            Sign in
-          </h2>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close sign-in dialog"
-            className="inline-flex size-9 items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-        <p id="sign-in-desc" className="text-xs text-text-muted">
-          Use GitHub or a Solana wallet. Wallet sign-in asks you to sign a message; it never sends a transaction.
-        </p>
-
-        <button
-          type="button"
-          data-autofocus
-          disabled={busy}
-          onClick={() => void withGitHub()}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border bg-surface-2 text-sm font-medium hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-        >
+        <DialogHead onClose={close} />
+        <button type="button" data-autofocus disabled={isBusy} onClick={() => void withGitHub()} className={buttonClass("plain", "mt-5 w-full")}>
           <Github className="size-4" aria-hidden="true" />
           Continue with GitHub
         </button>
-
-        <div className="space-y-2" role="group" aria-label="Solana wallets">
-          {wallets.map((w) => (
-            <button
-              key={w.key}
-              type="button"
-              disabled={busy || !w.installed}
-              onClick={() => void withWallet(w.key)}
-              className="flex h-11 w-full items-center justify-between rounded-md border border-border px-3 text-sm hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-            >
-              <span className="flex items-center gap-2">
-                <Wallet className="size-4 text-accent" aria-hidden="true" />
-                {w.name}
-              </span>
-              <span className="text-[11px] text-text-muted">{w.installed ? "Detected" : "Not installed"}</span>
-            </button>
-          ))}
-        </div>
-
-        {noWallets && (
-          <p role="note" className="rounded-md border border-border bg-surface-2 px-3 py-2 text-xs text-text-muted">
-            No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, then reload this page — or
-            continue with GitHub.
+        <p className="mt-5 text-sm text-text-muted">Or with a Solana wallet</p>
+        <WalletChoices wallets={wallets} isBusy={isBusy} onChoose={(key) => void withWallet(key)} />
+        {wallets.every((w) => !w.installed) && (
+          <p role="note" className="mt-3 text-sm text-text-muted">
+            No Solana wallet found in this browser. Install Phantom, Solflare or Backpack and load this page again, or continue with GitHub.
           </p>
         )}
-
-        <div aria-live="polite" className="min-h-5 text-xs">
-          {busy && (
-            <span className="inline-flex items-center gap-2 text-text-muted">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {STATUS_TEXT[status as Exclude<Status, "idle">]}
-            </span>
-          )}
-        </div>
-        {error && (
-          <p role="alert" className="rounded-md border border-danger/40 px-3 py-2 text-xs text-danger">
-            {error}
-          </p>
-        )}
+        <Progress status={status} error={error} />
       </div>
     </div>
   );
+}
+
+/** One sign-in dialog for the whole app (F-01, F-02, F-22): GitHub and Solana wallets. It starts fresh each time it opens. */
+export function SignInDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <DialogBody onClose={onClose} /> : null;
 }
