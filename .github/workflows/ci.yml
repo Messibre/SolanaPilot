@@ -78,7 +78,12 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: web-explorer/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            web-explorer/package-lock.json
+      # The website is checked with ESLint and its settings from the root.
+      - run: npm ci --no-audit --no-fund
+        working-directory: .
       - run: npm ci --no-audit --no-fund
       - run: npm run verify
       - run: npx playwright install --with-deps chromium
