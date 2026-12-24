@@ -28,8 +28,8 @@ export type RegistryErrorCode = "rpc_unreachable" | "wrong_network" | "idl_misma
 export const REGISTRY_ERROR_TEXT: Record<RegistryErrorCode, string> = {
   rpc_unreachable: "The Solana network does not answer",
   wrong_network: "The explorer is connected to the wrong Solana network",
-  idl_mismatch: "Registry IDL mismatch",
-  decode_failed: "Registry data could not be decoded",
+  idl_mismatch: "This site does not understand the registry program",
+  decode_failed: "The registry could not be read",
 };
 
 export function isRegistryErrorCode(value: unknown): value is RegistryErrorCode {
@@ -38,7 +38,6 @@ export function isRegistryErrorCode(value: unknown): value is RegistryErrorCode 
 
 export type SortOption = "recent" | "deployments" | "name";
 export const SORT_OPTIONS: readonly SortOption[] = ["recent", "deployments", "name"];
-export const PAGE_SIZES = [10, 20, 50] as const;
 
 export interface RegistryStats {
   totalPrograms: number;
@@ -76,7 +75,8 @@ export type ParseQueryResult =
   | { ok: true; data: ProgramsQueryParams }
   | { ok: false; error: string };
 
-function isValidSolanaPublicKey(address: string): boolean {
+/** True for the text of a 32-byte address. Checked before anything is looked up. */
+export function isValidSolanaPublicKey(address: string): boolean {
   if (address.length > 44) return false; // decoding is quadratic, so never start on longer input
   try {
     const decoded = bs58.decode(address);
@@ -201,6 +201,11 @@ export interface RegistrySnapshot {
   skipped: number;
   readAt: string;
   isStale: boolean;
+}
+
+/** Names come from strangers and can be empty after cleaning. */
+export function displayName(program: Pick<ProgramRecord, "programName">): string {
+  return program.programName || "Program without a name";
 }
 
 /** Filter → sort → paginate. */

@@ -3,24 +3,40 @@
 /** Fixed when the site is built. lib/solana.ts checks that the RPC really is this network. */
 export const NETWORK = process.env.NEXT_PUBLIC_SOLANA_NETWORK === "localnet" ? "localnet" : "devnet";
 
-export function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
-  if (diffMins < 1) return "just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const count = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+
+export function formatRelativeTime(dateString: string, now: number = Date.now()): string {
+  const diff = now - new Date(dateString).getTime();
+  if (diff < MINUTE) return "just now";
+  if (diff < HOUR) return count(Math.floor(diff / MINUTE), "minute");
+  if (diff < DAY) return count(Math.floor(diff / HOUR), "hour");
+  if (diff < 7 * DAY) return count(Math.floor(diff / DAY), "day");
+  return formatDate(dateString);
 }
 
-export function truncateAddress(address: string, chars = 4): string {
-  if (address.length <= chars * 2 + 3) return address;
-  return `${address.slice(0, chars)}...${address.slice(-chars)}`;
+/** "13 Nov 2025". The day in UTC, so the server and every visitor see the same text. */
+export function formatDate(dateString: string): string {
+  return new Date(dateString).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** "13 Nov 2025, 03:13 UTC" */
+export function formatDateTime(dateString: string): string {
+  const time = new Date(dateString).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  return `${formatDate(dateString)}, ${time} UTC`;
+}
+
+/** The short form for lists: "HsgU…DpXa". */
+export function shortAddress(address: string): string {
+  return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
+}
+
+/** Groups of four, so that two addresses can be compared by eye. */
+export function addressGroups(address: string): string[] {
+  return address.match(/.{1,4}/gu) ?? [];
 }
 
 export function getSolanaExplorerUrl(address: string): string {
