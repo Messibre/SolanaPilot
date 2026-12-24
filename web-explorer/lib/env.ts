@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { siteUrl } from "./site";
 
 const FORBIDDEN_PUBLIC_PREFIX_SECRETS = [
   "NEXT_PUBLIC_DATABASE_URL",
@@ -14,6 +15,9 @@ const authSecret = z
   .min(32, "AUTH_SECRET must have at least 32 characters")
   .refine((value) => !/^your-/.test(value), "AUTH_SECRET is still the example value");
 
+/** The value from Google's meta tag, not the whole tag. */
+const googleVerification = z.string().regex(/^[\w-]{20,100}$/, "GOOGLE_SITE_VERIFICATION must be only the content value of the tag");
+
 export const serverEnvSchema = z.object({
   DATABASE_URL: z.url("DATABASE_URL must be a valid URL"),
   AUTH_SECRET: authSecret,
@@ -22,6 +26,7 @@ export const serverEnvSchema = z.object({
   AUTH_URL: z.url("AUTH_URL must be a valid URL").optional(),
   SOLANA_RPC_URL: z.url("SOLANA_RPC_URL must be a valid URL").default("https://api.devnet.solana.com"),
   TRUST_PROXY: z.enum(["0", "1"]).default("0"),
+  GOOGLE_SITE_VERIFICATION: z.union([z.literal(""), googleVerification]).optional(),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 
@@ -86,10 +91,23 @@ export function checkSetup(raw: RawEnv = process.env): SetupReport {
   if (!trustsProxy(raw)) {
     warnings.push("TRUST_PROXY is not 1. Behind a proxy or load balancer, all visitors then share one rate limit.");
   }
-  if (!raw.NEXT_PUBLIC_SITE_URL) {
-    warnings.push("NEXT_PUBLIC_SITE_URL is not set. The sitemap is empty and shared links have no preview image.");
+  if (!siteUrl(raw.NEXT_PUBLIC_SITE_URL)) {
+    const problem = raw.NEXT_PUBLIC_SITE_URL ? "is not a web address" : "is not set";
+    warnings.push(
+      `NEXT_PUBLIC_SITE_URL ${problem}. Search engines get an empty sitemap, and shared links have no address and no preview image. ` +
+        "Set it to the public address, such as https://example.com, and build the site again.",
+    );
+  }
+  if (raw.GOOGLE_SITE_VERIFICATION && !googleSiteVerification(raw)) {
+    warnings.push("GOOGLE_SITE_VERIFICATION is not valid, so the tag is left out. Set only the value of content=\"...\" from Google's tag.");
   }
   return { errors, warnings };
+}
+
+/** The Google Search Console value for the page head, or undefined when it is not set or not valid. */
+export function googleSiteVerification(raw: RawEnv = process.env): string | undefined {
+  const result = googleVerification.safeParse(raw.GOOGLE_SITE_VERIFICATION?.trim());
+  return result.success ? result.data : undefined;
 }
 
 /** Vercel always overwrites x-forwarded-for, so it is trusted there without a setting. */

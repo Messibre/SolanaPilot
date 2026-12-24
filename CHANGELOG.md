@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Panel.** First use leads through an AI, a key and the tools, each with a working button. A run is one path in the order it happens. Each build and each fix is
   its own entry. Finished steps fold. Before a deploy you see balance, cost and the balance after it.
+- **Website.** A home page explains the product with one example from our own tests, and says so. The list moved to `/explorer`, and old search links still work.
+- **A page for each program**, with its own title and share image. It keeps apart what the network says and what the person who registered it says, and tells whether
+  that person controls the program.
+- On a phone, programs are a list without sideways scrolling. The three number boxes are gone. When the network is down you see the last data with its time, or a
+  clear message.
+- `GOOGLE_SITE_VERIFICATION` adds the Google Search Console tag. A missing `NEXT_PUBLIC_SITE_URL` in production gives a clear warning.
+- Removed tests for removed parts: "Rows per page", disabled page buttons, and the browser loading the list itself. New tests cover the parts that replace them.
 - Errors in the panel say what changed on disk and on the network, and offer the next action. A deploy that was stopped says that a part may be on the network.
 - When a write fails halfway, the panel names exactly the files that were written.
 

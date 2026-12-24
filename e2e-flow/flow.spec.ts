@@ -174,15 +174,21 @@ test("the program is in the explorer and in My Programs", async ({ browser }) =>
   const context = await browser.newContext();
   const page = await context.newPage();
   await installWallet(page, wallet.keypair.secretKey);
-  await page.goto(`${explorer.url}/`);
-  await expect(page.getByText("tip_jar").first()).toBeVisible();
+  // The home page shows a tip jar as its example, so only the list and the program's own page count.
+  await page.goto(`${explorer.url}/explorer?search=${programId}`);
+  await page.getByRole("link", { name: "tip_jar" }).click();
+  await page.waitForURL(`**/program/${programId}`);
+  await expect(page.getByRole("heading", { name: "tip_jar" })).toBeVisible();
+  await expect(page.getByText(DESCRIPTION)).toBeVisible();
+  // Read from the network, not from the registry: the wallet of this run controls the program.
+  await expect(page.getByText("Registered by the wallet that controls it")).toBeVisible();
   await shot(page, "6-explorer");
 
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await page.getByRole("button", { name: /Phantom/ }).click();
   await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
   await page.goto(`${explorer.url}/programs`);
-  await expect(page.getByText("tip_jar").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "tip_jar" }).first()).toBeVisible();
   await expect(page.getByText(programId.slice(0, 4)).first()).toBeVisible();
   await expect(page.getByText(DESCRIPTION)).toBeVisible();
   await shot(page, "7-my-programs");

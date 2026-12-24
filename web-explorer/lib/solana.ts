@@ -1,11 +1,12 @@
 import "server-only";
 import { BorshAccountsCoder, type Idl } from "@anchor-lang/core";
-import { Connection, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import idlJson from "./idl.json";
 import type { ProgramRecord as RegistryProgram, RegistrySnapshot } from "./registry";
 import { validateClientEnv, type SolanaNetwork } from "./env";
 import type { RegistryErrorCode } from "./registry";
+import { cacheTtlMs, rpcConnection } from "./rpc";
 import { shareLoad } from "./shared-load";
 
 export type { RegistryErrorCode };
@@ -16,8 +17,7 @@ export type { RegistryErrorCode };
  * - Program ID, account name and discriminator all come from the IDL (no hardcoded names).
  * - Accounts are decoded one by one with Anchor's coder for the raw IDL; an undecodable account
  *   is skipped and counted, never allowed to fail the whole list.
- * - Failures are typed so the UI can tell "RPC unreachable" (demo data allowed) from
- *   "IDL mismatch" / "decode failed" (demo data NOT allowed: real data exists but is unreadable).
+ * - Failures are typed, so the pages can say what is wrong. They never show examples instead.
  */
 
 export class RegistryError extends Error {
@@ -68,9 +68,6 @@ function isExpectedNetwork(hash: string, network: SolanaNetwork): boolean {
   if (network === "devnet") return hash === GENESIS.devnet;
   return !Object.values<string>(GENESIS).includes(hash);
 }
-
-const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
-const RPC_TIMEOUT_MS = 10_000;
 
 interface RegistryIdlInfo {
   idl: Idl;
@@ -184,16 +181,6 @@ export function decodeRegistryAccounts(
   return { entries, skipped };
 }
 
-/** Server-side RPC endpoint. NEXT_PUBLIC_SOLANA_RPC_URL is no longer used: the browser never calls the RPC. */
-function getRpcUrl(): string {
-  return process.env.SOLANA_RPC_URL || DEFAULT_RPC_URL;
-}
-
-function cacheTtlMs(): number {
-  const raw = Number(process.env.REGISTRY_CACHE_TTL_MS);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 30_000;
-}
-
 /** Reads and decodes all registry accounts, without a cache. */
 export async function fetchRegistryEntries(options: { source: ProgramAccountsSource }): Promise<RegistryFetchResult> {
   const info = registryIdlInfo();
@@ -249,14 +236,10 @@ export function createRegistryReader(options: {
 
 let defaultReader: (() => Promise<RegistrySnapshot>) | undefined;
 
-/** The registry as this server sees it (cached for 30 s per instance; REGISTRY_CACHE_TTL_MS overrides). */
+/** The registry as this server sees it, cached (see lib/rpc.ts). */
 export function readRegistry(): Promise<RegistrySnapshot> {
   defaultReader ??= createRegistryReader({
-    rpc: new Connection(getRpcUrl(), {
-      commitment: "confirmed",
-      disableRetryOnRateLimit: true,
-      fetch: (url, init) => fetch(url as string, { ...(init as RequestInit), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) as never,
-    }),
+    rpc: rpcConnection(),
     network: validateClientEnv().NEXT_PUBLIC_SOLANA_NETWORK,
     cacheMs: cacheTtlMs(),
   });

@@ -97,7 +97,8 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 | `TRUST_PROXY` | no | no (`0`) | `1` behind Vercel or another proxy that sets `x-forwarded-for` | with `0` every client shares one rate-limit bucket, and the server warns when it sees proxied requests. On Vercel it is on by itself. Do not set `1` without a proxy: visitors could then choose the address they are counted under. Limits are in-memory **per server instance** (swap point: `RateLimiter` in `lib/http`) |
 | `SOLANA_RPC_URL` | maybe (if your RPC URL has a key) | no | default is `https://api.devnet.solana.com` | a Helius/QuickNode URL if you want faster reads |
 | `REGISTRY_CACHE_TTL_MS` | no | no | registry cache in ms (default `30000`) | lower it if you want fresher data; the browser never calls the RPC, only the server does |
-| `NEXT_PUBLIC_SITE_URL` | **public** | yes in production | `https://your-domain.com` | used for og:url / metadataBase; leave empty locally (no absolute URL is claimed) |
+| `NEXT_PUBLIC_SITE_URL` | **public** | yes in production | `https://your-domain.com` | without it the sitemap is empty and shared links have no address and no preview; built into the site, so build again after a change; leave empty locally |
+| `GOOGLE_SITE_VERIFICATION` | no | no | the `content` value from Google's HTML tag | adds the Google Search Console tag; a wrong value is left out with a warning |
 | `NEXT_PUBLIC_ENABLE_ANALYTICS` | **public** | no | `1` to load Vercel Analytics outside Vercel | on Vercel it loads automatically (`VERCEL=1`) |
 | `DATABASE_URL_TEST` | yes | E2E only | a **separate, empty** Postgres the tests may wipe | Section 8B; never the same as `DATABASE_URL` |
 

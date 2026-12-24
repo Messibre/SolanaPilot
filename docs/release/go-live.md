@@ -119,7 +119,7 @@ cd web-explorer; $env:DATABASE_URL = "<neon direct production url>"; npm run db:
 **Check after deploying**
 - `https://<domain>/api/health` should return `ok`.
 - `https://<domain>/api/ready` should return 200 and `{"status":"ready"}`. If not, the server log says why.
-- The home page lists programs, or shows the empty state while the registry has none.
+- `/explorer` lists programs, or explains that the registry is empty. A program opens on its own page.
 - `/robots.txt`, `/sitemap.xml`, `/llms.txt` and the share card all work. Test the card with any
   Open Graph preview tool.
 - Sign in with GitHub, and with Phantom or Solflare on devnet.

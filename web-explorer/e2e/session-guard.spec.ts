@@ -18,7 +18,7 @@ test.describe("session guard (T-085, F-07)", () => {
     await page.goto("/profile");
     await expect(page).toHaveURL(/\/\?auth_required=true$/);
     await expect(page.getByRole("alert").filter({ hasText: /please sign in/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Developer Profile & Identities" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toHaveCount(0);
   });
 
   test("valid session (real DB): /profile renders the signed-in profile", async ({ page, db }) => {
@@ -32,7 +32,7 @@ test.describe("session guard (T-085, F-07)", () => {
 
     await page.goto("/profile");
     await expect(page).toHaveURL(/\/profile$/);
-    await expect(page.getByRole("heading", { name: "Developer Profile & Identities" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
     await expect(page.getByText(`${address.slice(0, 4)}…${address.slice(-4)}`).first()).toBeVisible();
   });
 });

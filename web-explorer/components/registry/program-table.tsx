@@ -1,133 +1,67 @@
-"use client";
+import Link from "next/link";
+import { ShortAddress } from "@/components/address";
+import { CopyButton } from "@/components/copy-button";
+import { formatDateTime, formatRelativeTime } from "@/lib/format";
+import { displayName, type ProgramRecord } from "@/lib/registry";
+import { programHref } from "@/lib/registry/explorer-url";
 
-import { useState } from "react";
-import { ExternalLink, Copy, Check } from "lucide-react";
-import {
-  formatRelativeTime,
-  truncateAddress,
-  getSolanaExplorerUrl,
-  formatVersion,
-} from "@/lib/format";
-import type { ProgramRecord } from "@/lib/registry";
+const HEAD = "border-b border-border whitespace-nowrap py-3 pr-8 text-left text-sm font-normal text-text-muted";
+const CELL = "md:border-b md:border-border md:py-4 md:pr-8 md:align-baseline";
+/** The name of a column, inside the cell where a phone shows no columns. */
+const INLINE_LABEL = "text-text-muted md:hidden";
 
-interface ProgramTableProps {
-  programs: ProgramRecord[];
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // fallback
-    }
-  };
-
+function ProgramRow({ program }: { program: ProgramRecord }) {
+  const name = displayName(program);
   return (
-    <button
-      type="button"
-      onClick={onCopy}
-      aria-label={`Copy ${label}`}
-      title={copied ? "Copied!" : `Copy ${label}`}
-      className="inline-flex size-6 items-center justify-center rounded text-text-muted hover:text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors"
-    >
-      {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-    </button>
+    <tr role="row" className="relative border-b border-border py-4 text-sm md:border-0 md:py-0">
+      <td role="cell" className={CELL}>
+        <Link
+          href={programHref(program.programId)}
+          prefetch={false}
+          className="py-0.5 text-base font-semibold text-accent-text hover:underline max-md:after:absolute max-md:after:inset-0"
+        >
+          {name}
+        </Link>
+        <p className="mt-0.5 line-clamp-2 max-w-[60ch] text-text-muted">{program.description}</p>
+      </td>
+      <td role="cell" className={`${CELL} mt-2 md:whitespace-nowrap`}>
+        <span className="flex items-center gap-1">
+          <span className={INLINE_LABEL}>Program ID</span>
+          <ShortAddress address={program.programId} />
+          <CopyButton text={program.programId} label={`program ID of ${name}`} className="max-md:-my-3" />
+        </span>
+      </td>
+      <td role="cell" className={`${CELL} max-md:inline! md:whitespace-nowrap`}>
+        <span className={INLINE_LABEL}>Registered by </span>
+        <ShortAddress address={program.creator} />
+      </td>
+      <td role="cell" className={`${CELL} max-md:inline! md:whitespace-nowrap md:pr-0!`}>
+        <span className={INLINE_LABEL}>, </span>
+        <time dateTime={program.registeredAt} title={formatDateTime(program.registeredAt)} className="text-text-muted">
+          {formatRelativeTime(program.registeredAt)}
+        </time>
+      </td>
+    </tr>
   );
 }
 
-export function ProgramTable({ programs }: ProgramTableProps) {
+/** Registered programs: a table, and a list with the same facts on a phone. */
+export function ProgramTable({ programs, label }: { programs: ProgramRecord[]; label: string }) {
   return (
-    <div className="rounded-lg border border-border bg-surface overflow-hidden">
-      {/* Desktop Table View */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm" role="table">
-          <thead className="border-b border-border bg-surface-2/60 text-xs text-text-muted uppercase tracking-wider font-mono">
-            <tr>
-              <th scope="col" className="px-4 py-3 font-medium">Program</th>
-              <th scope="col" className="px-4 py-3 font-medium">Program ID</th>
-              <th scope="col" className="px-4 py-3 font-medium">Registered by</th>
-              <th scope="col" className="px-4 py-3 font-medium text-center">Instructions</th>
-              <th scope="col" className="px-4 py-3 font-medium text-center">Deployments (own count)</th>
-              <th scope="col" className="px-4 py-3 font-medium">Registered</th>
-              <th scope="col" className="px-4 py-3 font-medium text-right">Links</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {programs.map((program) => {
-              const explorerUrl = getSolanaExplorerUrl(program.programId);
-              return (
-                <tr
-                  key={program.programId}
-                  className="hover:bg-surface-2/40 transition-colors focus-within:bg-surface-2/50"
-                >
-                  {/* Name & Details */}
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-foreground">
-                      {program.programName}
-                    </div>
-                    <p className="mt-0.5 max-w-sm text-xs text-text-muted line-clamp-2">{program.description}</p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[11px] text-text-muted font-mono">
-                        {formatVersion(program.version)}
-                      </span>
-                    </div>
-                  </td>
-
-                  {/* Program ID with Copy */}
-                  <td className="px-4 py-3 font-mono text-xs text-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1">
-                      <span>{truncateAddress(program.programId, 6)}</span>
-                      <CopyButton text={program.programId} label="Program ID" />
-                    </div>
-                  </td>
-
-                  {/* Registered by, with copy */}
-                  <td className="px-4 py-3 font-mono text-xs text-text-muted whitespace-nowrap">
-                    <div className="flex items-center gap-1">
-                      <span>{truncateAddress(program.creator, 5)}</span>
-                      <CopyButton text={program.creator} label="wallet address" />
-                    </div>
-                  </td>
-
-                  {/* Instructions */}
-                  <td className="px-4 py-3 font-mono text-xs text-center text-foreground">
-                    {program.instructionCount}
-                  </td>
-
-                  {/* Deployments */}
-                  <td className="px-4 py-3 font-mono text-xs text-center text-foreground">
-                    {program.deploymentCount}
-                  </td>
-
-                  {/* Registered relative time */}
-                  <td className="px-4 py-3 text-xs text-text-muted whitespace-nowrap">
-                    {formatRelativeTime(program.registeredAt)}
-                  </td>
-
-                  {/* Explorer Link */}
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <a
-                      href={explorerUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex size-7 items-center justify-center rounded text-text-muted hover:text-accent hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors"
-                      aria-label={`View ${program.programName} on Solana Explorer`}
-                      title="View on Solana Explorer"
-                    >
-                      <ExternalLink className="size-3.5" />
-                    </a>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <table role="table" aria-label={label} className="programs w-full border-separate border-spacing-0 max-md:border-t max-md:border-border">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col" className={`${HEAD} w-full`}>Program</th>
+          <th role="columnheader" scope="col" className={HEAD}>Program ID</th>
+          <th role="columnheader" scope="col" className={HEAD}>Registered by</th>
+          <th role="columnheader" scope="col" className={`${HEAD} pr-0!`}>Registered</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {programs.map((program) => (
+          <ProgramRow key={program.registryPda} program={program} />
+        ))}
+      </tbody>
+    </table>
   );
 }

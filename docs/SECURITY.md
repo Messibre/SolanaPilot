@@ -53,6 +53,8 @@ A registration counts as done only when the network confirmed it and the entry w
 | A removed sign-in method still works | A session ends when the method it was started with is unlinked. Sessions last at most 7 days | `auth.ts` | `auth-callbacks.test.ts`, `link-unlink.spec.ts` |
 | Another site changes your account | Changes need our own `Origin` header and a session cookie with `SameSite=Lax` | `lib/http` | `link-unlink.spec.ts` |
 | Too many requests | Limits for nonces, sign-in and account changes. Registry reads and `/api/ready` are shared and cached, failures too, so visitors cannot cause load on the RPC | `lib/http`, `lib/shared-load.ts` | `http.test.ts`, `solana.test.ts` |
+| Program pages used to load the RPC | Only programs in the registry are looked up. One answer is shared, at most 500 are kept, and all visitors together cause at most 120 lookups a minute | `lib/program-state.ts` | `program-state.test.ts` |
+| Names and descriptions in structured data and share images | Everything that could end the script is escaped. Images are drawn without any request to another server | `lib/site/json-ld.ts`, `lib/share-image/` | `site.test.ts`, `render.test.tsx` |
 | Data of another network | The RPC must prove with its genesis hash that it is devnet | `lib/solana.ts` | `solana.test.ts` |
 | Internal details leak | `/api/ready` says only `ready` or `not_ready`. The reason is in the server log | `app/api/ready` | `db-ready.spec.ts` |
 | Misleading text from the chain | Control characters and characters that change the text direction are removed. React escapes the rest | `lib/solana.ts` | `solana.test.ts` |
@@ -66,7 +68,7 @@ A registration counts as done only when the network confirmed it and the entry w
 |---|---|---|
 | `default-src` | `'self'` | baseline |
 | `script-src` | `'self' 'nonce-<random>' 'strict-dynamic'` (+ `'unsafe-eval'` in `next dev` only) | only our own scripts |
-| `style-src` | `'self' 'unsafe-inline'` | React and Radix set `style` attributes, which nonces cannot cover |
+| `style-src` | `'self' 'unsafe-inline'` | React sets `style` attributes, which nonces cannot cover |
 | `img-src` | `'self' data: blob:` | logo and icons |
 | `font-src` | `'self'` | fonts are in `public/fonts` |
 | `connect-src` | `'self'` | the browser never calls the RPC, the server does |
