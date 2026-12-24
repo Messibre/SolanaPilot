@@ -55,10 +55,11 @@ key". The GitHub run itself has **not** run yet.
    endpoint can rate-limit dumps.
 3. In the same place, add yourself as a required reviewer and allow only the branch `main`, so
    every devnet upgrade waits for your click.
-4. Run the workflow once from the Actions tab ("Run workflow" on `main`). Expect it to report
-   "On-chain program already equals this build" (assuming CI's build reproduces your local bytes).
-   If CI builds different bytes with the same source, the run will upgrade the program. That is
-   harmless, but the explorer's IDL must still match, and the build job checks that.
+   Also check that no branch named `deploy` may use this environment: the old workflow, which is still in the git history, upgraded devnet after a
+   push to such a branch.
+4. Do not start the workflow "to try it". The program on devnet is an older SBPF v0 build, so its bytes differ and **the run upgrades
+   devnet**. Start it only when you want that, and first save the current program with
+   `solana program dump HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa registry-before.so --url devnet`.
 
 **Devnet only accepts SBPF v3 programs now (found 2026-12-09).** The first real deploy run (48385305641)
 built the program and wrote the upgrade buffer, then devnet rejected the upgrade. Simulating the same
@@ -93,7 +94,7 @@ reclaim it with `solana program close 7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZp
 | Variable | Value | Notes |
 |---|---|---|
 | `DATABASE_URL` | Neon **production** DB, pooled string (host contains `-pooler`), `?sslmode=require` | A new Neon database, **not** the E2E test DB, which tests wipe. Secret. |
-| `AUTH_SECRET` | output of `npx auth secret` (or 32 random bytes, base64) | Secret. Changing it signs everyone out. |
+| `AUTH_SECRET` | output of `npx auth secret` (or 32 random bytes, base64) | Secret, at least 32 characters. The server does not start with a shorter one. Changing it signs everyone out. |
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | from a GitHub OAuth app (see below) | Secret. |
 | `AUTH_URL` | `https://<your-domain>` | **Required in production.** Wallet sign-in messages must name this host. On Preview URLs wallet sign-in fails unless this matches the preview domain. |
 | `TRUST_PROXY` | `1` | Vercel sets `x-forwarded-for`, so rate limits key on the client IP. |
@@ -147,15 +148,14 @@ Then work through this list in the new window:
 1. Run `SolanaPilot: Set API Key` (the key goes into VS Code's secret storage), then
    `SolanaPilot: Test Connection`.
 2. Open the chat with `Ctrl+Alt+S`. Ask a question and use Insert / Preview on a code block.
-3. Agent mode, with a real provider and a real `cargo` (Rust plus Anchor installed). This is the
-   one part of P-001 that has never been run for real. Check that the pipeline panel shows each
-   stage and that **Cancel run** stops it.
-4. Run `Generate Smart Contract`, then `Deploy to Devnet`. This needs the Solana CLI and a funded
-   devnet wallet. Afterwards the program should appear in the web explorer.
+3. Choose Build and describe a program, with a real AI provider. This has never been run with a real AI model.
+   Check that each step shows its result and that **Stop** ends the run.
+4. Say yes to the deploy and to the registry. This needs a wallet with devnet SOL and has never been run on
+   devnet. Afterwards the program should appear in the web explorer.
 
 ## 3. Publish to the VS Code Marketplace
 
-1. **Publisher.** `package.json` says `"publisher": "solanapilot-dev"`. Create that publisher at
+1. **Publisher.** `package.json` says `"publisher": "messibre"`. Create that publisher at
    <https://marketplace.visualstudio.com/manage> while signed in with a Microsoft account. If the ID
    is taken, change `publisher` in `package.json` to the one you get.
 2. **Token.** At <https://dev.azure.com> → User settings → Personal access tokens, create a token for
@@ -163,7 +163,7 @@ Then work through this list in the new window:
 3. **Log in and publish.** `vsce login` asks for the token in the terminal:
 
 ```powershell
-npx vsce login solanapilot-dev
+npx vsce login messibre
 ```
 
 ```powershell
@@ -177,8 +177,6 @@ To bump the version as part of publishing, run `npx vsce publish minor` instead.
      `assets/icon.png` and `out/extension.js`.
    - The icon is a 256 px PNG. Until 2026-12-09 it was an empty file, which the Marketplace rejects.
    - The README is the listing page, and its links must be absolute or resolvable from `repository`.
-   - Consider hiding the five `(Legacy)` `solanaCopilot.*` commands from the Command Palette before
-     the first public release.
 5. **Optional: Open VSX** (for VSCodium and Cursor). Run `npx ovsx publish` with a token from
    open-vsx.org.
 
