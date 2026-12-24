@@ -29,6 +29,8 @@ export interface RegisterOffer {
   description: string;
   /** true = the entry exists already and only the new deployment is recorded. */
   isUpdate: boolean;
+  /** Set when this wallet controls the program, but another wallet registered it. The entry changes hands. */
+  takesOverFrom?: string;
   costLamports: number;
 }
 
@@ -98,6 +100,8 @@ export interface RegistryService {
   registerCostLamports(isUpdate: boolean): Promise<number>;
   register(input: { programId: string; name: string; description: string; instructionCount: number }): Promise<RegistryReceipt>;
   recordDeployment(programId: string): Promise<RegistryReceipt>;
+  /** For a program that this wallet controls, and that another wallet has registered. */
+  takeOver(input: { programId: string; name: string; description: string; instructionCount: number }): Promise<RegistryReceipt>;
 }
 
 export interface TestRunInput {

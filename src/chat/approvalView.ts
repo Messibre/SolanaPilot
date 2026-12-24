@@ -34,6 +34,8 @@ function runWarning(files: FileChange[]): string | undefined {
   return `${count === 1 ? "1 file decides" : `${count} files decide`} what runs on your computer. Look at ${count === 1 ? "it" : "them"} first.`;
 }
 
+const address = (label: string, value: string): LabelValue => ({ label, value, kind: "address" });
+
 function describe(request: ApprovalRequest): Content {
   switch (request.kind) {
     case "write":
@@ -105,15 +107,18 @@ function describe(request: ApprovalRequest): Content {
     case "register": {
       const { offer } = request;
       return {
-        title: offer.isUpdate ? "Record this deployment in the public registry?" : "Add it to the public registry?",
-        text: `The registry is a public list on Solana. Everyone can see your wallet address, the name and the description. ${NO_REAL_MONEY} Your deploy is finished either way.`,
+        title: offer.takesOverFrom
+          ? "Take over the entry in the public registry?"
+          : offer.isUpdate ? "Record this deployment in the public registry?" : "Add it to the public registry?",
+        text: `${offer.takesOverFrom ? "Another wallet registered this program, but yours controls it. The entry becomes yours. " : ""}The registry is a public list on Solana. Everyone can see your wallet address, the name and the description. ${NO_REAL_MONEY} Your deploy is finished either way.`,
         details: [
           { label: "Name", value: offer.name },
           ...(offer.isUpdate ? [] : [{ label: "Description", value: offer.description }]),
           { label: "Cost, about", value: formatSol(offer.costLamports), kind: "amount" },
-          { label: "Registered by", value: offer.target.walletAddress, kind: "address" },
+          ...(offer.takesOverFrom ? [address("Registered by now", offer.takesOverFrom)] : []),
+          address(offer.takesOverFrom ? "Registered by after" : "Registered by", offer.target.walletAddress),
         ],
-        approve: offer.isUpdate ? "Record it" : "Add to registry",
+        approve: offer.takesOverFrom ? "Take it over" : offer.isUpdate ? "Record it" : "Add to registry",
         decline: "Not now",
       };
     }
