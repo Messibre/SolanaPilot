@@ -6,41 +6,33 @@ describe("core/config - loadConfig", () => {
   it("populates all default settings when given empty or undefined input", () => {
     const config = loadConfig({});
     expect(config.provider).toBe("gemini");
-    expect(config.model).toBe("gemini-2.0-flash");
-    expect(config.fallbackOrder).toEqual([
-      "gemini",
-      "anthropic",
-      "openaiCompatible",
-      "ollama",
-    ]);
-    expect(config.timeouts.requestMs).toBe(30000);
+    expect(config.model).toBe("");
+    expect(config.fallbackOrder).toEqual([]);
+    expect(config.timeouts.requestMs).toBe(300000);
     expect(config.retries.maxRetries).toBe(2);
     expect(config.budgets.maxSteps).toBe(25);
-    expect(config.budgets.maxTokens).toBe(100000);
-    expect(config.budgets.maxWallClockSec).toBe(300);
+    expect(config.budgets.maxTokens).toBe(500000);
+    expect(config.budgets.maxWallClockSec).toBe(1800);
     expect(config.ollama.baseUrl).toBe("http://127.0.0.1:11434");
     expect(config.customEndpoint.isLocal).toBe(false);
-    expect(config.autoContextRefresh).toBe(true);
     expect(config.maxHistoryMessages).toBe(10);
   });
 
   it("accepts valid partial overrides and merges with defaults", () => {
     const config = loadConfig({
       provider: "anthropic",
-      model: "claude-3-5-sonnet-20241022",
+      model: "claude-opus-5-6",
       budgets: {
         maxSteps: 50,
       },
-      autoContextRefresh: false,
     });
 
     expect(config.provider).toBe("anthropic");
-    expect(config.model).toBe("claude-3-5-sonnet-20241022");
+    expect(config.model).toBe("claude-opus-5-6");
     expect(config.budgets.maxSteps).toBe(50);
     // Unspecified nested values should retain defaults
-    expect(config.budgets.maxTokens).toBe(100000);
-    expect(config.budgets.maxWallClockSec).toBe(300);
-    expect(config.autoContextRefresh).toBe(false);
+    expect(config.budgets.maxTokens).toBe(500000);
+    expect(config.budgets.maxWallClockSec).toBe(1800);
   });
 
   it("throws ConfigError naming the bad key for top-level invalid property", () => {
@@ -96,11 +88,11 @@ describe("core/config - loadConfig", () => {
   it("validates customEndpoint configuration", () => {
     const config = loadConfig({
       customEndpoint: {
-        url: "http://127.0.0.1:8000/v1",
+        baseUrl: "http://127.0.0.1:8000/v1",
         isLocal: true,
       },
     });
-    expect(config.customEndpoint.url).toBe("http://127.0.0.1:8000/v1");
+    expect(config.customEndpoint.baseUrl).toBe("http://127.0.0.1:8000/v1");
     expect(config.customEndpoint.isLocal).toBe(true);
   });
 

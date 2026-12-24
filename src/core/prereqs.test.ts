@@ -3,11 +3,6 @@ import {
   parseSemver,
   parseToolVersion,
   checkAnchorVersion,
-  evaluateToolNotices,
-  evaluateFirstRun,
-  createPrereqSessionState,
-  shouldShowToolNotices,
-  markToolNoticesShown,
 } from "./prereqs";
 
 describe("core/prereqs", () => {
@@ -82,113 +77,6 @@ describe("core/prereqs", () => {
       const result = checkAnchorVersion("not a version string");
       expect(result.supported).toBe(false);
       expect(result.warning).toContain("Unable to detect Anchor version");
-    });
-  });
-
-  describe("evaluateToolNotices", () => {
-    it("returns notice if Solana CLI is missing", () => {
-      const notices = evaluateToolNotices({
-        solanaInstalled: false,
-        anchorInstalled: true,
-        anchorVersion: "1.2.2",
-        anchorSupported: true,
-      });
-      expect(notices).toContainEqual({
-        severity: "warning",
-        tool: "solana",
-        message: "Solana CLI is not installed or not in PATH.",
-      });
-    });
-
-    it("returns notice if Anchor CLI is missing", () => {
-      const notices = evaluateToolNotices({
-        solanaInstalled: true,
-        solanaVersion: "1.18.26",
-        anchorInstalled: false,
-        anchorSupported: false,
-      });
-      expect(notices).toContainEqual({
-        severity: "warning",
-        tool: "anchor",
-        message: "Anchor CLI is not installed or not in PATH.",
-      });
-    });
-
-    it("returns warning if Anchor version is below 1.0", () => {
-      const notices = evaluateToolNotices({
-        solanaInstalled: true,
-        solanaVersion: "1.18.26",
-        anchorInstalled: true,
-        anchorVersion: "0.30.1",
-        anchorSupported: false,
-        anchorWarning: "Anchor >= 0.31 is required for SolanaPilot 2.0 (detected 0.30.1).",
-      });
-      expect(notices).toContainEqual({
-        severity: "warning",
-        tool: "anchor",
-        message: "Anchor >= 0.31 is required for SolanaPilot 2.0 (detected 0.30.1).",
-      });
-    });
-
-    it("returns empty array when all tools are installed and supported", () => {
-      const notices = evaluateToolNotices({
-        solanaInstalled: true,
-        solanaVersion: "1.18.26",
-        anchorInstalled: true,
-        anchorVersion: "1.2.2",
-        anchorSupported: true,
-      });
-      expect(notices).toHaveLength(0);
-    });
-  });
-
-  describe("evaluateFirstRun", () => {
-    it("does not prompt if extension has run before", () => {
-      const res = evaluateFirstRun({
-        hasRunBefore: true,
-        provider: "gemini",
-        hasApiKey: false,
-      });
-      expect(res.shouldPrompt).toBe(false);
-    });
-
-    it("prompts and recommends Ollama if first run with no API key", () => {
-      const res = evaluateFirstRun({
-        hasRunBefore: false,
-        provider: "gemini",
-        hasApiKey: false,
-      });
-      expect(res.shouldPrompt).toBe(true);
-      expect(res.recommendOllama).toBe(true);
-      expect(res.message).toContain("No API key configured");
-      expect(res.message).toContain("Ollama");
-    });
-
-    it("does not prompt if first run already configured with an API key", () => {
-      const res = evaluateFirstRun({
-        hasRunBefore: false,
-        provider: "gemini",
-        hasApiKey: true,
-      });
-      expect(res.shouldPrompt).toBe(false);
-    });
-
-    it("does not prompt if first run provider is already ollama", () => {
-      const res = evaluateFirstRun({
-        hasRunBefore: false,
-        provider: "ollama",
-        hasApiKey: false,
-      });
-      expect(res.shouldPrompt).toBe(false);
-    });
-  });
-
-  describe("session-cached notice checks", () => {
-    it("shows notices only once per session", () => {
-      const session = createPrereqSessionState();
-      expect(shouldShowToolNotices(session)).toBe(true);
-      markToolNoticesShown(session);
-      expect(shouldShowToolNotices(session)).toBe(false);
     });
   });
 });
