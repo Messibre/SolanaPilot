@@ -61,7 +61,9 @@ test.describe("account rules on the real DB (T-089, F-12)", () => {
       ),
     );
     const statuses = results.map((r) => r.status()).sort();
-    expect(statuses).toEqual([200, 409]);
+    // The second is refused as the last sign-in method, or, when the first one ended this very session, as signed out.
+    expect(statuses[0]).toBe(200);
+    expect([401, 409]).toContain(statuses[1]);
     expect(await db.identity.count({ where: { userId: user.id } })).toBe(1);
   });
 
