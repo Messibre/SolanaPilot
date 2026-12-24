@@ -17,13 +17,13 @@ export const timeoutsSchema = z
     /** A model on the user's own computer can be much slower than a hosted one. */
     ollamaMs: z.number().int().min(1000).max(3600000).default(900000),
   })
-  .default({});
+  .prefault({});
 
 export const retriesSchema = z
   .strictObject({
     maxRetries: z.number().int().min(0).max(5).default(2),
   })
-  .default({});
+  .prefault({});
 
 export const budgetsSchema = z
   .strictObject({
@@ -32,20 +32,20 @@ export const budgetsSchema = z
     /** Time spent waiting for the model. Builds and the user's reading time do not count. */
     maxWallClockSec: z.number().int().min(10).max(7200).default(1800),
   })
-  .default({});
+  .prefault({});
 
 export const ollamaSchema = z
   .strictObject({
     baseUrl: z.string().trim().min(1).max(2048).default("http://127.0.0.1:11434"),
   })
-  .default({});
+  .prefault({});
 
 export const customEndpointSchema = z
   .strictObject({
     baseUrl: z.string().trim().max(2048).default(""),
     isLocal: z.boolean().default(false),
   })
-  .default({});
+  .prefault({});
 
 export const configSchema = z.strictObject({
   provider: providerIdSchema.default("gemini"),
