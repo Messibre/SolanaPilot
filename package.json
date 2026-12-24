@@ -105,6 +105,25 @@
         "icon": "$(export)"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "solanaPilot",
+          "title": "SolanaPilot",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "solanaPilot": [
+        {
+          "type": "webview",
+          "id": "solanaPilot.panel",
+          "name": "SolanaPilot",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "solanaPilot.openChat",
@@ -270,6 +289,7 @@
     "verify": "npm run typecheck && npm run lint && npm run check:boundaries && npm run check:secrets && npm run check:adrs && npm run check:idl-sync && npm run test",
     "check:idl-sync": "node scripts/check-idl-sync.mjs",
     "e2e:webview": "playwright test -c e2e-webview/playwright.config.ts",
+    "e2e:flow": "playwright test -c e2e-flow/playwright.config.ts",
     "test:host": "npm run esbuild-base && esbuild src/test-host/run.ts src/test-host/suite.ts --bundle --outdir=out/test-host --external:vscode --external:@vscode/test-electron --format=cjs --platform=node --target=node18 && node out/test-host/run.js",
     "package": "vsce package"
   },

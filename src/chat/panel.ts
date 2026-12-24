@@ -46,11 +46,12 @@ export function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 }
 
-export class ChatPanel {
-  private static instance: ChatPanel | undefined;
-  private static lastSummary: RunSummary | undefined;
+/** Lives in the side bar, so it stays visible next to the diffs it asks about. */
+export class ChatPanel implements vscode.WebviewViewProvider {
+  public static readonly viewId = "solanaPilot.panel";
 
-  private readonly panel: vscode.WebviewPanel;
+  private view: vscode.WebviewView | undefined;
+  private lastSummary: RunSummary | undefined;
   private readonly session: ChatSession;
   private readonly history: HistoryStore;
   private readonly runner: ProcessRunner;
@@ -58,57 +59,59 @@ export class ChatPanel {
   private isReady = false;
   private queue: WebviewOutgoingMessage[] = [];
 
-  /** The report of the last run in this window, without internal error objects. */
-  public static get lastReceipt(): Omit<RunSummary, "failure"> | undefined {
-    if (!ChatPanel.lastSummary) return undefined;
-    const receipt = { ...ChatPanel.lastSummary };
-    delete receipt.failure;
-    return receipt;
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly deps: ChatPanelDeps,
+  ) {
+    this.runner = deps.runner ?? runProcess;
+    this.history = new HistoryStore(() => settings().get<number>("maxHistoryMessages") ?? 10);
+    this.session = new ChatSession(this.sessionDeps());
   }
 
-  public static createOrShow(context: vscode.ExtensionContext, deps: ChatPanelDeps): ChatPanel {
-    if (ChatPanel.instance) ChatPanel.instance.panel.reveal(undefined, false);
-    else ChatPanel.instance = new ChatPanel(context, deps);
-    return ChatPanel.instance;
+  /** The report of the last run in this window, without internal error objects. */
+  public get lastReceipt(): Omit<RunSummary, "failure"> | undefined {
+    if (!this.lastSummary) return undefined;
+    const receipt = { ...this.lastSummary };
+    delete receipt.failure;
+    return receipt;
   }
 
   private get version(): string {
     return (this.context.extension.packageJSON as { version: string }).version;
   }
 
-  public static refresh(): void {
-    void ChatPanel.instance?.sendSettings();
-  }
-
-  private constructor(
-    private readonly context: vscode.ExtensionContext,
-    private readonly deps: ChatPanelDeps,
-  ) {
-    this.runner = deps.runner ?? runProcess;
-    this.history = new HistoryStore(() => settings().get<number>("maxHistoryMessages") ?? 10);
-    const media = vscode.Uri.joinPath(context.extensionUri, "media");
-    this.panel = vscode.window.createWebviewPanel("solanaPilot", "SolanaPilot", vscode.ViewColumn.Beside, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [media],
-    });
-    const uri = (file: string): string => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString();
-    this.session = new ChatSession(this.sessionDeps());
-    this.panel.webview.onDidReceiveMessage((raw: unknown) => this.receive(raw));
-    this.panel.onDidDispose(() => {
+  /** VS Code calls this when the panel is opened for the first time, and again after it was closed or moved. */
+  public resolveWebviewView(view: vscode.WebviewView): void {
+    const media = vscode.Uri.joinPath(this.context.extensionUri, "media");
+    const uri = (file: string): string => view.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString();
+    this.view = view;
+    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    view.webview.onDidReceiveMessage((raw: unknown) => this.receive(raw));
+    view.onDidDispose(() => {
+      // The questions of a run are only in the page, so without it the run cannot go on.
       this.session.cancel();
-      ChatPanel.instance = undefined;
+      this.view = undefined;
+      this.isReady = false;
     });
-    this.panel.webview.html = buildChatHtml({
-      cspSource: this.panel.webview.cspSource,
+    view.webview.html = buildChatHtml({
+      cspSource: view.webview.cspSource,
       styleUri: uri("chat.css"),
       scriptUri: uri("chat.js"),
       nonce: randomBytes(24).toString("base64url"),
     });
   }
 
+  public async show(): Promise<void> {
+    await vscode.commands.executeCommand(`${ChatPanel.viewId}.focus`);
+  }
+
+  public refresh(): void {
+    if (this.isReady) void this.sendSettings();
+  }
+
   /** Starts a run from a command. */
-  public start(text: string, intent: Parameters<ChatSession["start"]>[1]): Promise<void> {
+  public async start(text: string, intent: Parameters<ChatSession["start"]>[1]): Promise<void> {
+    await this.show();
     return this.session.start(text, intent);
   }
 
@@ -139,7 +142,7 @@ export class ChatPanel {
       runCodeAccepted: () => globalState.get<boolean>(RUN_CODE_KEY) === true,
       acceptRunCode: async () => globalState.update(RUN_CODE_KEY, true),
       onSummary: (summary) => {
-        ChatPanel.lastSummary = summary;
+        this.lastSummary = summary;
         this.deps.logger.info("run", "end", summary.text, { outcome: summary.outcome, durationMs: summary.durationMs });
       },
       onEvent: (event) => {
@@ -215,7 +218,7 @@ export class ChatPanel {
       case "startApp":
         return this.startWebApp();
       case "openExplorer": {
-        const id = ChatPanel.lastSummary?.deployed?.programId;
+        const id = this.lastSummary?.deployed?.programId;
         if (id) await vscode.env.openExternal(vscode.Uri.parse(`https://explorer.solana.com/address/${id}?cluster=devnet`));
         return;
       }
@@ -293,7 +296,7 @@ export class ChatPanel {
   }
 
   private send(message: WebviewOutgoingMessage): void {
-    if (this.isReady) void this.panel.webview.postMessage(message);
+    if (this.isReady) void this.view?.webview.postMessage(message);
     else this.queue.push(message);
   }
 }
