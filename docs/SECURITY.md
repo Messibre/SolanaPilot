@@ -87,6 +87,8 @@ The key that can upgrade the registry program is the most valuable secret of thi
 
 - **Registry:** on the deployed version anyone can register any program ID, and names, descriptions and deployment
   numbers come from the person who registered it. The branch `fix/registry-ownership` changes the first part.
+- **Tests are written by the AI too.** Results come from the test tool's own report, never from what a test prints, and must match its exit code. But a test can be
+  empty, or be written to deceive. Passed tests do not prove that a program is safe. Read them.
 - **Rate limits** count per server instance. With several instances the real limit is higher. A shared store can be added behind the `RateLimiter` interface.
 - **`TRUST_PROXY=1` without a proxy** lets a client choose the address it is counted under. Without it behind a proxy, all visitors share one limit. The server warns about the second case.
 - **DNS rebinding:** a provider's host name is resolved once for the check and again for the request. Only an attacker who controls the DNS of a host you configured can use this.

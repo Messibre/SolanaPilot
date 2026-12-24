@@ -8,12 +8,11 @@ import type { LlmClient } from "../ai/types";
 import type { BudgetsConfig } from "../core/config";
 import { RunCancelledError } from "../core/errors";
 import type { Cluster } from "../deploy/types";
-import { safeWriteFiles } from "../security/safeWrite";
 import { BudgetTracker } from "./budget";
 import { BudgetedClient } from "./budgetedClient";
 import type { RunHost } from "./host";
 import { DeclinedError } from "./runContext";
-import { chooseProgram } from "./writeFlow";
+import { chooseProgram, writeShownFiles } from "./writeFlow";
 import { frontendStage } from "./stages/frontend";
 
 export interface FrontendRunInput {
@@ -39,7 +38,7 @@ export async function createFrontend(input: FrontendRunInput): Promise<string[]>
     const approved = await host.approve({ kind: "write", files }, signal);
     if (signal?.aborted) throw new RunCancelledError();
     if (!approved) throw new DeclinedError("You did not approve the files. Nothing was written.");
-    safeWriteFiles(root, files.map((file) => ({ path: file.path, content: file.after })));
+    writeShownFiles(root, files);
   }
   const paths = files.map((file) => file.path);
   host.emit({ type: "filesWritten", paths });

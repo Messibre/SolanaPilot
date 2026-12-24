@@ -73,7 +73,7 @@ function nodeScript(source: string): { cwd: string; args: string[] } {
   const script = path.join(cwd, "node_modules", "ts-mocha", "bin", "ts-mocha");
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.writeFileSync(script, source);
-  return { cwd, args: [script, "-p", "tsconfig.json", "--timeout", "1000", "--reporter", "json", "tests/a.ts"] };
+  return { cwd, args: [script, "-p", "tsconfig.json", "--timeout", "1000", "--no-config", "--reporter", "json", "--reporter-option", "output=/tmp/report-0.json", "tests/a.ts"] };
 }
 
 const isAlive = (pid: number): boolean => {

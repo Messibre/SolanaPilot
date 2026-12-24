@@ -57,7 +57,7 @@ const COMMANDS: Record<string, ArgRule[][]> = {
     ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
   ],
   node: [
-    [/node_modules[\\/]ts-mocha[\\/]bin[\\/]ts-mocha$/, "-p", "tsconfig.json", "--timeout", /^\d{4,7}$/, "--reporter", "json", /^tests[\\/][A-Za-z0-9_./\\-]+\.ts$/],
+    [/node_modules[\\/]ts-mocha[\\/]bin[\\/]ts-mocha$/, "-p", "tsconfig.json", "--timeout", /^\d{4,7}$/, "--no-config", "--reporter", "json", "--reporter-option", /^output=[^\0\r\n,]{1,1000}report-\d{1,3}\.json$/, /^tests[\\/][A-Za-z0-9_./\\-]+\.ts$/],
   ],
 };
 

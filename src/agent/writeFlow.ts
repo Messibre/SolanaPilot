@@ -92,13 +92,18 @@ export async function writeAfterApproval(context: RunContext, files: FileChange[
   writeFiles(context, files);
 }
 
-export function writeFiles(context: RunContext, files: FileChange[]): void {
+/** Writes what the user saw, and only if the files on disk are still the ones they were compared with. */
+export function writeShownFiles(root: string, files: FileChange[]): void {
   for (const file of files) {
-    if (readWorkspaceFile(context.root, file.path) !== file.before) {
+    if (readWorkspaceFile(root, file.path) !== file.before) {
       throw new ToolCrashedError(`${file.path} changed while you were looking at the preview. Nothing was written. Run it again.`);
     }
   }
-  safeWriteFiles(context.root, files.map((file) => ({ path: file.path, content: file.after })));
+  safeWriteFiles(root, files.map((file) => ({ path: file.path, content: file.after })));
+}
+
+export function writeFiles(context: RunContext, files: FileChange[]): void {
+  writeShownFiles(context.root, files);
   const paths = files.map((file) => file.path);
   context.state.filesWritten = [...new Set([...context.state.filesWritten, ...paths])];
   context.host.emit({ type: "filesWritten", paths });

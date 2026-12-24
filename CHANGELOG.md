@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - Redesign (2026-12-24)
+
+### Security
+- A test file can no longer print a made-up "all passed" result. Results come from the test tool's own report and must match its exit code.
+- Creating a web app no longer overwrites a file that you changed while the preview was open.
+- A key of a custom server is removed from its error messages, whatever its format.
+
 ## [Unreleased] - The flow is real (2026-12-24)
 
 Proof: `npm run e2e:flow` and `docs/READINESS.md`.
