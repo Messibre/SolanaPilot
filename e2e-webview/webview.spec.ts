@@ -5,7 +5,7 @@ import { describeApproval } from "../src/chat/approvalView";
 import type { PanelSettings } from "../src/chat/protocol";
 import { test, expect, type ThemeName, type Webview } from "./fixtures";
 
-const SCREENS = path.resolve(__dirname, "..", "docs", "release", "screens");
+const SCREENS = path.resolve(__dirname, "..", "test-results", "screens");
 
 const providers = Object.entries(PROVIDERS).map(([id, p]) => ({ id, ...p })) as PanelSettings["providers"];
 const settings = (part: Partial<PanelSettings> = {}): PanelSettings => ({

@@ -5,10 +5,10 @@ import { WEB_ROOT } from "./support/env";
 
 /**
  * Visual evidence (Agent.md 18.7): dark/light x desktop 1280 / mobile 390.
- * Files land in docs/release/screens/ for the human to review. These scenarios assert only that the
+ * Files land in test-results/screens/. The ones to keep are copied to docs/release/screens/ by hand. These scenarios assert only that the
  * page rendered; judging the design is the human's job.
  */
-const OUT = path.resolve(WEB_ROOT, "..", "docs", "release", "screens");
+const OUT = path.resolve(WEB_ROOT, "test-results", "screens");
 const VARIANTS = [
   { scheme: "dark", width: 1280, height: 800, tag: "dark-desktop" },
   { scheme: "light", width: 1280, height: 800, tag: "light-desktop" },
