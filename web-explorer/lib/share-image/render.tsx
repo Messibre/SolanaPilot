@@ -81,7 +81,7 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-export async function renderShareImage(content: ReactElement, headers?: Record<string, string>): Promise<ImageResponse> {
+export async function renderShareImage(content: ReactElement): Promise<ImageResponse> {
   fonts ??= Promise.all([font("inter-latin-400-normal.woff"), font("inter-latin-600-normal.woff"), font("jetbrains-mono-latin-400-normal.woff")]);
   const [regular, bold, mono] = await fonts;
   return new ImageResponse(<Frame>{content}</Frame>, {
@@ -91,7 +91,6 @@ export async function renderShareImage(content: ReactElement, headers?: Record<s
       { name: "Inter", data: bold, weight: 600, style: "normal" },
       { name: "JetBrains Mono", data: mono, weight: 400, style: "normal" },
     ],
-    ...(headers ? { headers } : {}),
   });
 }
 

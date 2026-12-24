@@ -77,6 +77,16 @@ test.describe("program page", () => {
     expect((await mockRpc.stats()).byMethod.getMultipleAccounts ?? 0).toBe(0);
   });
 
+  test("many requests for a share image do not slow down the site", async ({ request }) => {
+    const image = `${url("Token Vault")}/opengraph-image`;
+    const flood = Promise.all(Array.from({ length: 80 }, (_, i) => request.get(`${image}?again=${i}`)));
+    const start = Date.now();
+    expect((await request.get("/api/health")).status()).toBe(200);
+    // Before images were kept, this took more than two seconds.
+    expect(Date.now() - start).toBeLessThan(1000);
+    for (const answer of await flood) expect(answer.headers()["content-type"]).toBe("image/png");
+  });
+
   test("title, canonical, preview and structured data are about this program", async ({ page, request }) => {
     const name = "<img src=x onerror=alert(1)>";
     await page.goto(url(name));

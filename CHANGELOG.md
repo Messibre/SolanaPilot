@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - A test file can no longer print a made-up "all passed" result. Results come from the test tool's own report and must match its exit code.
 - Creating a web app no longer overwrites a file that you changed while the preview was open.
+- Share images of programs are drawn once and kept, and new ones are limited. Before, anyone could block the website by asking for them.
 - A key of a custom server is removed from its error messages, whatever its format.
 
 ## [Unreleased] - The flow is real (2026-12-24)

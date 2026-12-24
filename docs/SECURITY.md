@@ -55,6 +55,7 @@ A registration counts as done only when the network confirmed it and the entry w
 | Too many requests | Limits for nonces, sign-in and account changes. Registry reads and `/api/ready` are shared and cached, failures too, so visitors cannot cause load on the RPC | `lib/http`, `lib/shared-load.ts` | `http.test.ts`, `solana.test.ts` |
 | Program pages used to load the RPC | Only programs in the registry are looked up. One answer is shared, at most 500 are kept, and all visitors together cause at most 120 lookups a minute | `lib/program-state.ts` | `program-state.test.ts` |
 | Names and descriptions in structured data and share images | Everything that could end the script is escaped. Images are drawn without any request to another server | `lib/site/json-ld.ts`, `lib/share-image/` | `site.test.ts`, `render.test.tsx` |
+| Share images used to block the server | Each is drawn once and kept, one at a time, at most 60 new ones a minute. After that, links show the picture of the site | `lib/share-image/store.ts` | `store.test.ts`, `program-page.spec.ts` |
 | Data of another network | The RPC must prove with its genesis hash that it is devnet | `lib/solana.ts` | `solana.test.ts` |
 | Internal details leak | `/api/ready` says only `ready` or `not_ready`. The reason is in the server log | `app/api/ready` | `db-ready.spec.ts` |
 | Misleading text from the chain | Control characters and characters that change the text direction are removed. React escapes the rest | `lib/solana.ts` | `solana.test.ts` |
