@@ -1,7 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import { formatSiwsMessage, type SiwsMessageData } from "../../lib/siws/format";
+import { formatSiwsMessage, SIGN_IN_STATEMENT, type SiwsMessageData } from "../../lib/siws/format";
 import { APP_URL } from "./env";
 
 /**
@@ -33,7 +33,7 @@ export async function buildSigned(
   const message = formatSiwsMessage({
     domain: url.host,
     address,
-    statement: "Sign in to SolanaPilot Explorer with your Solana account.",
+    statement: SIGN_IN_STATEMENT,
     uri: url.origin,
     version: "1",
     issuedAt: new Date().toISOString(),

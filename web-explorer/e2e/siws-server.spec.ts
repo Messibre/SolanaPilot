@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { test, expect, SEED } from "./fixtures";
 import { buildSigned, postSolanaCallback } from "./support/siws";
 import { APP_URL } from "./support/env";
+import { linkStatement } from "../lib/siws/format";
 
 /**
  * T-087: server-side SIWS rules against the REAL test database, through the real Auth.js callback.
@@ -60,10 +61,34 @@ test.describe("SIWS verification on the real DB (T-087, F-08/F-09)", () => {
     expect(await db.user.count()).toBe(0);
   });
 
+  test("a message signed for one browser does not sign in another one", async ({ request, playwright, db }) => {
+    const s = await buildSigned(request, A);
+    const other = await playwright.request.newContext({ baseURL: APP_URL });
+    expect(await postSolanaCallback(other, s.message, s.signature)).toBe(false);
+    await other.dispose();
+    expect(await db.user.count()).toBe(0);
+  });
+
+  test("a signature made to link a wallet does not sign in", async ({ request, db }) => {
+    const s = await buildSigned(request, A, { statement: linkStatement("usr_1") });
+    expect(await postSolanaCallback(request, s.message, s.signature)).toBe(false);
+    expect(await db.user.count()).toBe(0);
+  });
+
+  test("sign-in attempts are limited per client", async ({ request, logGuard }) => {
+    logGuard.allow(/429|MissingCSRF/); // the attempts below carry no CSRF token
+    const attempt = () => request.post("/api/auth/callback/solana", { form: { message: "x", signature: "x" } });
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) statuses.push((await attempt()).status());
+    expect(statuses.at(-1)).toBe(429);
+  });
+
   test("8 concurrent uses of one signed message: exactly one succeeds", async ({ request, playwright, db }) => {
     const s = await buildSigned(request, A);
     const contexts = await Promise.all(
-      Array.from({ length: 8 }, () => playwright.request.newContext({ baseURL: APP_URL })),
+      Array.from({ length: 8 }, async () =>
+        playwright.request.newContext({ baseURL: APP_URL, storageState: await request.storageState() }),
+      ),
     );
     const results = await Promise.all(contexts.map((c) => postSolanaCallback(c, s.message, s.signature)));
     await Promise.all(contexts.map((c) => c.dispose()));

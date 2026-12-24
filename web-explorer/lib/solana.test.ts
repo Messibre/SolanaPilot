@@ -4,11 +4,13 @@ import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import idlJson from "./idl.json";
 import {
   RegistryError,
+  createRegistryReader,
   decodeRegistryAccounts,
   fetchRegistryEntries,
   registryIdlInfo,
   type ProgramAccountsSource,
   type RawProgramAccount,
+  type RegistryRpc,
 } from "./solana";
 
 const idl = idlJson as Idl;
@@ -125,5 +127,61 @@ describe("registry decoding (T-082, F-03/F-20/F-23)", () => {
     } catch (err) {
       expect((err as RegistryError).code).toBe("idl_mismatch");
     }
+  });
+});
+
+describe("the shared registry read", () => {
+  const DEVNET = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+  const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+
+  function fakeRpc(options: { genesis?: string; down?: boolean } = {}) {
+    const state = { down: options.down ?? false, calls: 0 };
+    const rpc: RegistryRpc = {
+      getGenesisHash: async () => options.genesis ?? DEVNET,
+      getProgramAccounts: async () => {
+        state.calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (state.down) throw new Error("down");
+        return [];
+      },
+    };
+    return { rpc, state };
+  }
+
+  it("asks the RPC once for many requests at the same time, and reuses the answer", async () => {
+    let t = 0;
+    const { rpc, state } = fakeRpc();
+    const read = createRegistryReader({ rpc, network: "devnet", cacheMs: 30_000, now: () => t });
+    await Promise.all(Array.from({ length: 100 }, () => read()));
+    await read();
+    expect(state.calls).toBe(1);
+    t = 30_000;
+    await read();
+    expect(state.calls).toBe(2);
+  });
+
+  it("does not ask a broken RPC again for every request, and recovers", async () => {
+    let t = 0;
+    const { rpc, state } = fakeRpc({ down: true });
+    const read = createRegistryReader({ rpc, network: "devnet", cacheMs: 30_000, now: () => t });
+    await Promise.allSettled(Array.from({ length: 50 }, () => read()));
+    await expect(read()).rejects.toMatchObject({ code: "rpc_unreachable" });
+    expect(state.calls).toBe(1);
+    state.down = false;
+    t = 10_000;
+    expect(await read()).toEqual({ entries: [], skipped: 0 });
+  });
+
+  it("refuses an RPC of another network, whatever its address says", async () => {
+    const read = (genesis: string, network: "devnet" | "localnet") => createRegistryReader({ rpc: fakeRpc({ genesis }).rpc, network, cacheMs: 0 })();
+    await expect(read(MAINNET, "devnet")).rejects.toMatchObject({ code: "wrong_network" });
+    await expect(read(MAINNET, "localnet")).rejects.toMatchObject({ code: "wrong_network" });
+    await expect(read("SomeLocalValidator", "devnet")).rejects.toMatchObject({ code: "wrong_network" });
+    await expect(read("SomeLocalValidator", "localnet")).resolves.toBeDefined();
+  });
+
+  it("removes characters that can disguise text", async () => {
+    const entry = await encodeEntry("safe\u202Eevil\u0007", Keypair.generate().publicKey);
+    expect(decodeRegistryAccounts([entry]).entries[0].programName).toBe("safe evil");
   });
 });

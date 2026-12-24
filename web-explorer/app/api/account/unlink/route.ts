@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { unlinkIdentity, prismaAccountLinkDb } from "@/lib/accounts";
-import { accountRateLimiter, enforceRateLimit } from "@/lib/http";
+import { accountRateLimiter, enforceRateLimit, isSameOrigin, readJson } from "@/lib/http";
 
 const unlinkSchema = z.object({
   provider: z.string().min(1, "Provider is required"),
@@ -10,6 +10,7 @@ const unlinkSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const limited = await enforceRateLimit(request, accountRateLimiter);
   if (limited) return limited;
 
@@ -19,17 +20,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  const parsed = unlinkSchema.safeParse(body);
+  const parsed = unlinkSchema.safeParse(await readJson(request));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Validation failed", details: parsed.error.issues },
+      { error: "The request is not valid." },
       { status: 400 }
     );
   }
@@ -52,5 +46,7 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ success: true });
+  // Sessions end with the sign-in method they were started with, this one too.
+  const signedOut = (await auth()) === null;
+  return NextResponse.json({ success: true, signedOut });
 }

@@ -5,6 +5,7 @@ import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Github, Loader2, Wallet, X } from "lucide-react";
 import { detectWallets, requestWalletSignature, WalletFlowError, type WalletKey, type WalletOption } from "./wallet";
+import { SIGN_IN_STATEMENT } from "@/lib/siws/format";
 
 type Status = "idle" | "connecting" | "signing" | "verifying" | "redirecting";
 
@@ -80,7 +81,7 @@ export function SignInDialog({ open, onClose }: SignInDialogProps) {
   async function withWallet(key: WalletKey) {
     setError(null);
     try {
-      const signed = await requestWalletSignature(key, (step) => setStatus(step));
+      const signed = await requestWalletSignature(key, SIGN_IN_STATEMENT, (step) => setStatus(step));
       setStatus("verifying");
       const result = await signIn("solana", {
         message: signed.message,
@@ -90,7 +91,11 @@ export function SignInDialog({ open, onClose }: SignInDialogProps) {
       // Trust the returned result, not the HTTP status (F-02).
       if (!result || result.error || !result.ok) {
         setStatus("idle");
-        setError("Your wallet signature could not be verified. Please try again.");
+        setError(
+          result?.error === "RateLimited"
+            ? "Too many sign-in attempts. Please wait a minute and try again."
+            : "Your wallet signature could not be verified. Please try again.",
+        );
         return;
       }
       // Refresh the client session explicitly; signIn's own background refresh was seen not to land

@@ -4,6 +4,13 @@
  * `format.test.ts` enforces this.
  */
 
+/**
+ * The first line a person reads in their wallet. The server requires the exact text, so a signature
+ * made to sign in cannot be used to link a wallet, and one made to link counts for one account only.
+ */
+export const SIGN_IN_STATEMENT = "Sign in to SolanaPilot Explorer with your Solana account.";
+export const linkStatement = (userId: string): string => `Link this wallet to SolanaPilot Explorer account ${userId}.`;
+
 export interface SiwsMessageData {
   domain: string;
   address: string;

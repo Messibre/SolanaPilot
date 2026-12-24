@@ -1,8 +1,7 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   parseProgramsQuery,
   filterPrograms,
-  TtlCache,
   queryPrograms,
   type ProgramRecord,
 } from "./index";
@@ -101,39 +100,6 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       if (!parsedShort.ok) {
         expect(parsedShort.error).toMatch(/invalid.*public key|32 bytes/i);
       }
-    });
-  });
-
-  describe("3. Cache Expiry with Fake Clock", () => {
-    let mockTime: number;
-    let cache: TtlCache<string, string>;
-
-    beforeEach(() => {
-      mockTime = 1_000_000;
-      cache = new TtlCache<string, string>({
-        ttlMs: 5000,
-        now: () => mockTime,
-      });
-    });
-
-    it("returns cached value before TTL expires", () => {
-      cache.set("programs_list", "data_v1");
-      mockTime += 2000; // 2s elapsed < 5s TTL
-      expect(cache.get("programs_list")).toBe("data_v1");
-    });
-
-    it("expires value when TTL is exceeded", () => {
-      cache.set("programs_list", "data_v1");
-      mockTime += 5001; // 5.001s elapsed > 5s TTL
-      expect(cache.get("programs_list")).toBeNull();
-    });
-
-    it("resets expiry when updated", () => {
-      cache.set("programs_list", "data_v1");
-      mockTime += 4000;
-      cache.set("programs_list", "data_v2");
-      mockTime += 3000; // 3s since reset < 5s TTL
-      expect(cache.get("programs_list")).toBe("data_v2");
     });
   });
 

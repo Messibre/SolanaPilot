@@ -62,6 +62,7 @@ export interface SignedSiws {
  */
 export async function requestWalletSignature(
   key: WalletKey,
+  statement: string,
   onStep?: (step: "connecting" | "signing") => void,
 ): Promise<SignedSiws> {
   const wallet = provider(key);
@@ -89,7 +90,7 @@ export async function requestWalletSignature(
   const message = formatSiwsMessage({
     domain: window.location.host,
     address,
-    statement: "Sign in to SolanaPilot Explorer with your Solana account.",
+    statement,
     uri: window.location.origin,
     version: "1",
     nonce,

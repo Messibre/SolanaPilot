@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { accountRateLimiter, enforceRateLimit } from "@/lib/http";
+import { accountRateLimiter, enforceRateLimit, isSameOrigin, serverCookie } from "@/lib/http";
 import { createLinkIntent, LINK_INTENT_COOKIE, LINK_INTENT_TTL_SECONDS } from "@/lib/accounts/link-intent";
 
 /**
@@ -8,6 +8,7 @@ import { createLinkIntent, LINK_INTENT_COOKIE, LINK_INTENT_TTL_SECONDS } from "@
  * Sets a signed, short-lived httpOnly link intent for the CURRENT user (F-13).
  */
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const limited = await enforceRateLimit(request, accountRateLimiter);
   if (limited) return limited;
 
@@ -18,12 +19,6 @@ export async function POST(request: Request) {
   }
 
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(LINK_INTENT_COOKIE, createLinkIntent(userId, process.env.AUTH_SECRET ?? ""), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: new URL(request.url).protocol === "https:",
-    path: "/",
-    maxAge: LINK_INTENT_TTL_SECONDS,
-  });
+  res.cookies.set(LINK_INTENT_COOKIE, createLinkIntent(userId, process.env.AUTH_SECRET ?? ""), serverCookie(LINK_INTENT_TTL_SECONDS));
   return res;
 }

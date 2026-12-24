@@ -201,7 +201,9 @@ describe("GitHub linking and link intents (T-089, F-13)", () => {
     const token = createLinkIntent("user_1", SECRET, now);
     expect(verifyLinkIntent(token, SECRET, now + 1000)).toBe("user_1");
     expect(verifyLinkIntent(token, "other-secret-0123456789abcdef012345", now)).toBeNull();
-    expect(verifyLinkIntent(token.replace(/.$/, (c) => (c === "A" ? "B" : "A")), SECRET, now)).toBeNull();
+    for (const last of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".replace(token.slice(-1), "")) {
+      expect(verifyLinkIntent(token.slice(0, -1) + last, SECRET, now)).toBeNull();
+    }
     expect(verifyLinkIntent(token, SECRET, now + 11 * 60 * 1000)).toBeNull();
     expect(verifyLinkIntent(undefined, SECRET, now)).toBeNull();
   });

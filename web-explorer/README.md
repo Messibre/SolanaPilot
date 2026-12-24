@@ -15,11 +15,12 @@ A fast, developer-friendly web explorer for browsing SolanaPilot registry progra
 - **Security by Default**:
   - Route protection middleware for `/profile` and `/api/account/*`.
   - Security headers: CSP `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
-  - API handler enforcing 100 KB request size limits (returns HTTP 413) and strict Zod validation (returns HTTP 400).
-  - Sliding-window rate limiting on sensitive authentication routes.
+  - Account changes accept small JSON bodies from this site only, checked with Zod.
+  - Rate limits for nonces, sign-in and account changes, per server instance.
+  - Details and tests: `docs/SECURITY.md`.
 - **Observability**:
   - `/api/health`: Lightweight process liveness probe (HTTP 200).
-  - `/api/ready`: Dependency readiness probe verifying environment configuration, PostgreSQL database reachability, and Solana RPC health (HTTP 200 or 503).
+  - `/api/ready`: `ready` (200) or `not_ready` (503) for settings, database and Solana RPC. Cached for 10 seconds; the reason is in the server log.
   - Automated smoke runner (`scripts/smoke.mjs`).
 
 ---
@@ -70,7 +71,7 @@ npm run db:deploy   # prisma migrate deploy
 npm run db:status   # which migrations are applied
 ```
 
-Without this the app starts but `/api/ready` returns 503 "Database tables are missing".
+Without this the app starts but `/api/ready` returns 503.
 
 ---
 
@@ -103,8 +104,6 @@ node scripts/smoke.mjs http://localhost:3000
 The smoke script tests:
 1. `GET /api/health` returns `200 OK`
 2. `GET /api/ready` reports dependency readiness (HTTP 200 or 503)
-3. Malformed POST requests return `4xx` (never `200`)
-4. Oversized request bodies (> 100 KB) return `413 Payload Too Large`
-5. Records probe latencies
+3. `GET /api/programs` with a wrong address returns `400`
 
 For production deployment rollback criteria and incident handling, see `docs/release/rollback.md`.

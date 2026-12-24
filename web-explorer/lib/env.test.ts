@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateServerEnv, validateClientEnv, getEnv, siwsExpectations } from "./env";
+import { validateServerEnv, validateClientEnv, checkSetup, siwsExpectations } from "./env";
 
 describe("env validation", () => {
   const validServerEnv = {
@@ -89,14 +89,41 @@ describe("env validation", () => {
     });
   });
 
-  describe("getEnv helper", () => {
-    it("returns combined validated environment in server environment", () => {
-      const env = getEnv({
-        ...validServerEnv,
-        ...validClientEnv,
-      });
-      expect(env.DATABASE_URL).toBe(validServerEnv.DATABASE_URL);
-      expect(env.NEXT_PUBLIC_SOLANA_NETWORK).toBe("devnet");
+  describe("checkSetup (what the server says when it starts)", () => {
+    const good = {
+      ...validServerEnv,
+      NODE_ENV: "production",
+      AUTH_URL: "https://explorer.example.com",
+      NEXT_PUBLIC_SITE_URL: "https://explorer.example.com",
+      TRUST_PROXY: "1",
+    };
+
+    it("is quiet when everything is set", () => {
+      expect(checkSetup(good)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it.each([
+      ["TRUST_PROXY", { TRUST_PROXY: undefined }],
+      ["NEXT_PUBLIC_SITE_URL", { NEXT_PUBLIC_SITE_URL: undefined }],
+      ["DATABASE_URL", { DATABASE_URL: undefined }],
+      ["AUTH_GITHUB_ID", { AUTH_GITHUB_ID: undefined }],
+    ])("warns about %s", (name, change) => {
+      const report = checkSetup({ ...good, ...change });
+      expect(report.errors).toEqual([]);
+      expect(report.warnings).toHaveLength(1);
+      expect(report.warnings[0]).toContain(name);
+    });
+
+    it("refuses a secret that others can guess, without printing it", () => {
+      for (const AUTH_SECRET of ["short", "your-32-byte-random-auth-secret-string"]) {
+        const report = checkSetup({ ...good, AUTH_SECRET });
+        expect(report.errors).toHaveLength(1);
+        expect(report.errors[0]).not.toContain(AUTH_SECRET);
+      }
+    });
+
+    it("refuses other networks than devnet", () => {
+      expect(checkSetup({ ...good, NEXT_PUBLIC_SOLANA_NETWORK: "mainnet-beta" }).errors).toHaveLength(1);
     });
   });
 

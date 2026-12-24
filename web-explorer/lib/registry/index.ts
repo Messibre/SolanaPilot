@@ -9,16 +9,17 @@ import type { Program } from "@/lib/mock-data";
 /** A decoded registry entry, as returned by `/api/programs`. */
 export type ProgramRecord = Program;
 
-export type RegistryErrorCode = "rpc_unreachable" | "idl_mismatch" | "decode_failed";
+export type RegistryErrorCode = "rpc_unreachable" | "wrong_network" | "idl_mismatch" | "decode_failed";
 
 export const REGISTRY_ERROR_TEXT: Record<RegistryErrorCode, string> = {
   rpc_unreachable: "RPC unreachable",
+  wrong_network: "The explorer is connected to the wrong Solana network",
   idl_mismatch: "Registry IDL mismatch",
   decode_failed: "Registry data could not be decoded",
 };
 
 export function isRegistryErrorCode(value: unknown): value is RegistryErrorCode {
-  return value === "rpc_unreachable" || value === "idl_mismatch" || value === "decode_failed";
+  return typeof value === "string" && Object.hasOwn(REGISTRY_ERROR_TEXT, value);
 }
 
 export type SortOption = "recent" | "deployments" | "name";
@@ -47,49 +48,6 @@ export interface ProgramsErrorResponse {
   error: { code: RegistryErrorCode | "bad_request"; message: string };
 }
 
-export interface TtlCacheOptions {
-  ttlMs: number;
-  now?: () => number;
-}
-
-/**
- * Generic in-memory TTL cache supporting fake clock injection.
- * This is the ONE registry cache (used by `lib/solana.ts`); it is per server instance.
- */
-export class TtlCache<K, V> {
-  private store = new Map<K, { value: V; expiresAt: number }>();
-  private readonly ttlMs: number;
-  private readonly now: () => number;
-
-  constructor(options: TtlCacheOptions) {
-    this.ttlMs = options.ttlMs;
-    this.now = options.now ?? (() => Date.now());
-  }
-
-  get(key: K): V | null {
-    const item = this.store.get(key);
-    if (!item) return null;
-
-    if (this.now() >= item.expiresAt) {
-      this.store.delete(key);
-      return null;
-    }
-
-    return item.value;
-  }
-
-  set(key: K, value: V): void {
-    this.store.set(key, {
-      value,
-      expiresAt: this.now() + this.ttlMs,
-    });
-  }
-
-  clear(): void {
-    this.store.clear();
-  }
-}
-
 export interface ProgramsQueryParams {
   pageSize: number;
   offset: number;
@@ -103,6 +61,7 @@ export type ParseQueryResult =
   | { ok: false; error: string };
 
 function isValidSolanaPublicKey(address: string): boolean {
+  if (address.length > 44) return false; // decoding is quadratic, so never start on longer input
   try {
     const decoded = bs58.decode(address);
     return decoded.length === 32;

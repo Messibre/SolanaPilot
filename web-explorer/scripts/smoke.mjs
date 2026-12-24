@@ -10,10 +10,8 @@
  *
  * Verifies:
  *   1. GET /api/health -> 200 OK, latency recorded
- *   2. GET /api/ready -> returns valid readiness status (200 or 503 with structured checks)
- *   3. POST /api/ready (malformed body) -> 4xx (not 200)
- *   4. POST /api/ready (oversized payload > 100KB) -> 413 Payload Too Large
- *   5. Cold-start and probe latencies recorded
+ *   2. GET /api/ready -> 200 or 503, and nothing more than ready or not_ready
+ *   3. GET /api/programs with a wrong address -> 400
  */
 
 import { performance } from "node:perf_hooks";
@@ -88,7 +86,7 @@ async function run() {
   });
 
   // 2. Readiness Check (Dependency Status)
-  await recordCheck("GET /api/ready reports dependency readiness", async () => {
+  await recordCheck("GET /api/ready says only ready or not ready", async () => {
     const res = await fetch(`${baseUrl}/api/ready`);
     const validStatuses = requireReady ? [200] : [200, 503];
 
@@ -99,57 +97,17 @@ async function run() {
     }
 
     const data = await res.json();
-    if (!data.checks || typeof data.checks !== "object") {
-      throw new Error(`Invalid response schema from /api/ready: missing checks object`);
+    if (JSON.stringify(data) !== JSON.stringify({ status: res.status === 200 ? "ready" : "not_ready" })) {
+      throw new Error("/api/ready must say only ready or not_ready");
     }
-
-    const { env, db, rpc } = data.checks;
-    return `Status: ${res.status} (${data.status}) | checks: env=${env}, db=${db}, rpc=${rpc}`;
+    return `Status: ${res.status} (${data.status})`;
   });
 
-  // 3. Malformed Request Check (returns 4xx, never 200)
-  await recordCheck("POST /api/ready with malformed body returns 4xx", async () => {
-    const res = await fetch(`${baseUrl}/api/ready`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: '{"invalidJson": }', // invalid JSON syntax
-    });
-
-    if (res.status === 200) {
-      throw new Error(`Security violation: Malformed body returned HTTP 200! Expected 4xx`);
-    }
-
-    if (res.status < 400 || res.status >= 500) {
-      throw new Error(`Expected 4xx client error, got HTTP ${res.status}`);
-    }
-
-    const data = await res.json().catch(() => ({}));
-    return `HTTP ${res.status} returned as expected (${data.error || "Client Error"})`;
-  });
-
-  // 4. Oversized Payload Check (returns 413 Payload Too Large)
-  await recordCheck("POST /api/ready with oversized payload (>100KB) returns 413", async () => {
-    // Construct payload of 105 KB
-    const largePayload = JSON.stringify({
-      ping: "x".repeat(105 * 1024),
-    });
-
-    const res = await fetch(`${baseUrl}/api/ready`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Content-Length": String(Buffer.byteLength(largePayload)),
-      },
-      body: largePayload,
-    });
-
-    if (res.status !== 413) {
-      throw new Error(
-        `Expected HTTP 413 Payload Too Large for oversized request, got ${res.status}`
-      );
-    }
-
-    return `HTTP 413 Payload Too Large received as expected`;
+  // 3. The programs API validates its input
+  await recordCheck("GET /api/programs refuses a wrong address", async () => {
+    const res = await fetch(`${baseUrl}/api/programs?authority=not-an-address`);
+    if (res.status !== 400) throw new Error(`Expected HTTP 400, got ${res.status}`);
+    return "HTTP 400 as expected";
   });
 
   console.log(`\n----------------------------------------`);

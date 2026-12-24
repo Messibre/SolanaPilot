@@ -216,5 +216,54 @@ describe("Sign-In With Solana (SIWS) - T-065", () => {
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(1);
   });
-});
 
+  it("9. a signature counts only for the statement and the browser it was made for", async () => {
+    const check = async (extra: { expectedStatement?: string; expectedNonce?: string }) => {
+      const { message, signature } = await createValidParams();
+      return verifySiwsMessage({ message, signature, expectedDomain, expectedUri, nonceStore, ...extra });
+    };
+    expect(await check({ expectedStatement: "Sign in to SolanaPilot Explorer" })).toMatchObject({ ok: true });
+    expect(await check({ expectedStatement: "Link this wallet to account usr_1." })).toMatchObject({ ok: false });
+    expect(await check({ expectedNonce: "another-browser" })).toMatchObject({ ok: false });
+    expect(await check({ expectedNonce: "" })).toMatchObject({ ok: false });
+  });
+
+  it("10. accepts only the exact text this site builds", async () => {
+    const { nonce, messageData } = await createValidParams();
+    const signed = (message: string) => ({
+      message,
+      signature: bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), keypair.secretKey)),
+    });
+    const text = formatSiwsMessage(messageData);
+    for (const odd of [`${text}\nURI: ${expectedUri}`, text.replace("\n\n", "\nhello\n\n"), `${text}\n`, ` ${text}`]) {
+      const result = await verifySiwsMessage({ ...signed(odd), expectedDomain, expectedUri, nonceStore });
+      expect(result.ok).toBe(false);
+    }
+    expect(await nonceStore.consumeNonce(nonce)).toBe("ok");
+  });
+
+  it("11. refuses a forged signature for the System Program address", async () => {
+    address = "11111111111111111111111111111111";
+    // R and the key both have small order and S is 0: about one in four messages then verifies.
+    const forged = new Uint8Array(64);
+    forged[0] = 1;
+    let accepted = 0;
+    for (let i = 0; i < 40; i++) {
+      const { message } = await createValidParams();
+      const bytes = new TextEncoder().encode(message);
+      if (nacl.sign.detached.verify(bytes, forged, new Uint8Array(32))) accepted += 1;
+      const result = await verifySiwsMessage({ message, signature: bs58.encode(forged), expectedDomain, expectedUri, nonceStore });
+      expect(result.ok).toBe(false);
+    }
+    expect(accepted).toBeGreaterThan(0);
+  });
+
+  it("12. answers at once for a very long address or signature", async () => {
+    const { message, signature } = await createValidParams({ address: "2".repeat(900) });
+    const start = Date.now();
+    for (const input of [{ message, signature }, { message, signature: "2".repeat(500_000) }, { message: "x".repeat(1e6), signature }]) {
+      expect((await verifySiwsMessage({ ...input, expectedDomain, expectedUri, nonceStore })).ok).toBe(false);
+    }
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+});

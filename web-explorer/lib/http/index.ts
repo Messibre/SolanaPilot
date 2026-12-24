@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import { siwsExpectations, trustsProxy } from "@/lib/env";
 
 export interface RateLimiterOptions {
   windowMs: number;
@@ -11,11 +11,11 @@ export interface RateLimiter {
 }
 
 /**
- * THE rate limiter implementation (F-09: there used to be a second copy in the nonce route).
+ * THE rate limiter implementation.
  *
  * In-memory sliding window, PER SERVER INSTANCE: on serverless platforms each instance counts on its
  * own, so the effective limit is (instances x max). Swap point: implement `RateLimiter` with a shared
- * store (e.g. Redis/Upstash) and pass it where `nonceRateLimiter` / `accountRateLimiter` are used.
+ * store (e.g. Redis) and pass it where the limiters below are used.
  *
  * Memory is bounded: at most `maxKeys` clients are tracked; the least recently seen key is evicted.
  */
@@ -61,19 +61,30 @@ export class InMemoryRateLimiter implements RateLimiter {
   }
 }
 
+let warnedAboutProxy = false;
+
 /**
- * Client identity for rate limiting. `x-forwarded-for` is spoofable unless a trusted proxy sets it,
- * so it is only read when TRUST_PROXY=1 (e.g. behind Vercel). Otherwise all callers share one key:
- * strict, but never trusts a header the client controls.
+ * Client identity for rate limiting. Forwarded headers are only read behind a trusted proxy
+ * (TRUST_PROXY=1, or on Vercel). The LAST x-forwarded-for entry counts: that one is written by the
+ * trusted proxy, the ones before it can be made up by the client. Otherwise all callers share one key.
  */
 export function clientIp(request: Request, env: Record<string, string | undefined> = process.env): string {
-  if (env.TRUST_PROXY === "1") {
-    const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    if (forwarded) return forwarded;
-    const real = request.headers.get("x-real-ip")?.trim();
-    if (real) return real;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  if (trustsProxy(env)) return ipKey(forwarded || request.headers.get("x-real-ip")?.trim() || "direct");
+  if (forwarded && env.NODE_ENV === "production" && !warnedAboutProxy) {
+    warnedAboutProxy = true;
+    console.warn("[setup] WARNING: requests come through a proxy but TRUST_PROXY is not 1. All visitors share one rate limit.");
   }
   return "direct";
+}
+
+/** One IPv6 customer usually owns a whole /64, so it counts as one client. */
+function ipKey(ip: string): string {
+  if (!ip.includes(":") || /^::ffff:/i.test(ip)) return ip;
+  const [head, tail] = ip.split("::");
+  const groups = head.split(":");
+  const missing = tail === undefined ? 0 : 8 - groups.length - tail.split(":").length;
+  return [...groups, ...Array<string>(Math.max(0, missing)).fill("0")].slice(0, 4).join(":");
 }
 
 /** Returns a 429 response when the caller is over the limit, otherwise null. */
@@ -88,146 +99,42 @@ export async function enforceRateLimit(request: Request, limiter: RateLimiter): 
 
 /** Shared limiters (module singletons, per instance). */
 export const nonceRateLimiter = new InMemoryRateLimiter({ windowMs: 60_000, max: 30 });
+/** Room for a class or hackathon behind one address. Each attempt also needs a nonce, which is limited too. */
+export const signInRateLimiter = new InMemoryRateLimiter({ windowMs: 60_000, max: 20 });
 export const accountRateLimiter = new InMemoryRateLimiter({ windowMs: 60_000, max: 20 });
 
-export interface AuthSessionContext {
-  userId: string;
+/** Account changes are only accepted from our own pages. Browsers always send Origin on a POST. */
+export function isSameOrigin(request: Request): boolean {
+  return request.headers.get("origin") === siwsExpectations().uri;
 }
 
-export interface ApiHandlerOptions<TInput, TOutput> {
-  schema?: z.ZodType<TInput>;
-  requireAuth?: boolean;
-  getAuthSession?: () => Promise<AuthSessionContext | null>;
-  rateLimiter?: RateLimiter;
-  maxBodySizeBytes?: number;
-  execute: (params: {
-    input: TInput;
-    session: AuthSessionContext | null;
-    request: Request;
-  }) => Promise<{ status: number; data?: TOutput; headers?: Record<string, string> }>;
+/** A cookie that scripts cannot read and that is only sent over https when the site uses https. */
+export function serverCookie(maxAgeSeconds: number) {
+  const secure = siwsExpectations().uri.startsWith("https:");
+  return { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: maxAgeSeconds } as const;
 }
 
-const DEFAULT_MAX_BODY_SIZE = 100 * 1024; // 100 KB
+const MAX_BODY_BYTES = 10 * 1024;
 
-/**
- * Creates a standardized API handler with validation, size bounds, auth checks, and rate limiting.
- */
-export function createApiHandler<TInput = unknown, TOutput = unknown>(
-  options: ApiHandlerOptions<TInput, TOutput>
-) {
-  const maxBytes = options.maxBodySizeBytes ?? DEFAULT_MAX_BODY_SIZE;
-
-  return async function handleRequest(request: Request): Promise<Response> {
-    // 1. Rate Limiting Check
-    if (options.rateLimiter) {
-      const limited = await enforceRateLimit(request, options.rateLimiter);
-      if (limited) return limited;
+/** The JSON body, or null when it is not JSON or larger than any request this site makes. */
+export async function readJson(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
     }
-
-    // 2. Authentication Check
-    let session: AuthSessionContext | null = null;
-    if (options.requireAuth || options.getAuthSession) {
-      if (options.getAuthSession) {
-        session = await options.getAuthSession();
-      }
-
-      if (options.requireAuth && !session?.userId) {
-        return NextResponse.json(
-          { error: "Unauthorized. Authentication required." },
-          { status: 401 }
-        );
-      }
-    }
-
-    // 3. Payload size check & Body parsing
-    let parsedInput = {} as TInput;
-
-    const contentLength = request.headers.get("content-length");
-    if (contentLength && parseInt(contentLength, 10) > maxBytes) {
-      return NextResponse.json(
-        { error: `Payload too large. Exceeds maximum allowed size of ${maxBytes} bytes.` },
-        { status: 413 }
-      );
-    }
-
-    const method = request.method.toUpperCase();
-    if (method === "POST" || method === "PUT" || method === "PATCH") {
-      let rawText = "";
-      try {
-        rawText = await request.text();
-      } catch {
-        return NextResponse.json({ error: "Failed to read request body." }, { status: 400 });
-      }
-
-      // Check byte size of actual read text
-      const byteSize = new TextEncoder().encode(rawText).length;
-      if (byteSize > maxBytes) {
-        return NextResponse.json(
-          { error: `Payload too large. Exceeds maximum allowed size of ${maxBytes} bytes.` },
-          { status: 413 }
-        );
-      }
-
-      if (rawText.trim().length > 0) {
-        let jsonBody: unknown;
-        try {
-          jsonBody = JSON.parse(rawText);
-        } catch {
-          return NextResponse.json(
-            { error: "Invalid JSON body syntax." },
-            { status: 400 }
-          );
-        }
-
-        if (options.schema) {
-          const validationResult = options.schema.safeParse(jsonBody);
-          if (!validationResult.success) {
-            return NextResponse.json(
-              {
-                error: "Validation failed.",
-                details: validationResult.error.issues,
-              },
-              { status: 400 }
-            );
-          }
-          parsedInput = validationResult.data;
-        } else {
-          parsedInput = jsonBody as TInput;
-        }
-      } else if (options.schema) {
-        // Schema was provided but empty body received
-        const validationResult = options.schema.safeParse({});
-        if (!validationResult.success) {
-          return NextResponse.json(
-            {
-              error: "Validation failed.",
-              details: validationResult.error.issues,
-            },
-            { status: 400 }
-          );
-        }
-        parsedInput = validationResult.data;
-      }
-    }
-
-    // 4. Handler execution
-    try {
-      const response = await options.execute({
-        input: parsedInput,
-        session,
-        request,
-      });
-
-      return NextResponse.json(response.data ?? null, {
-        status: response.status,
-        headers: response.headers,
-      });
-    } catch {
-      return NextResponse.json(
-        { error: "Internal server error." },
-        { status: 500 }
-      );
-    }
-  };
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    return null;
+  }
 }
-
