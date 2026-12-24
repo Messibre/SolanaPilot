@@ -6,7 +6,8 @@ This guide upgrades the registry program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQT
 
 ## Before you start
 
-**A push to `main` or `deploy` starts the upgrade.** The workflow `.github/workflows/deploy-registry.yml` upgrades devnet on its own when files under `programs/`, `idl/` or `tests/` change and the secret `DEVNET_DEPLOYER_KEYPAIR` is set. Finish steps 1 to 5 before you merge. If you do not want the automatic upgrade, add a required reviewer to the `devnet` environment in the GitHub settings.
+**Merge `fix/safety` to `main` first.** Until that branch is on `main`, the old workflow there upgrades devnet by itself after a push that touches
+`programs/`, `idl/` or `tests/`. The workflow on this branch upgrades only when you start it by hand (Actions, "Registry program (build, deploy to devnet)", "Run workflow", branch `main`).
 
 You need:
 
@@ -159,14 +160,14 @@ Release in this order:
 
 1. Get the new extension and the new explorer ready, but do not publish them.
 2. Upgrade the program (step 7) and check it (step 8).
-3. Publish the extension at once. Registration fails for users of the old extension until they update.
+3. Publish the extension at once. Registration fails for users of the old extension until they update. The new extension says so when the registry is still the old one.
 4. Publish the explorer. It only reads the registry, and the account layout is the same, so the old explorer keeps working.
 
 ## 7. Upgrade the program
 
 Choose one way.
 
-**With CI.** Merge to `main`. The workflow builds, tests, extends the program if needed, upgrades it and compares the bytes on devnet with the build.
+**With GitHub Actions.** Merge to `main`, then start the workflow by hand. It builds, tests, extends the program if needed, upgrades it and compares the bytes on devnet with the build. The key must be a secret of the environment `devnet` (see [go-live.md](release/go-live.md)).
 
 **By hand.** Check the URL in the command before you run it. It must be devnet.
 
@@ -206,7 +207,7 @@ Then do these checks:
 The upgrade does not change any entry. Entries that someone registered without owning the program stay in the registry.
 
 - If the program has an upgrade authority, that authority can take over the entry with `reclaim_program_entry`.
-- If the program is immutable or closed, or if the address is not a program, nobody can take over the entry. Only its creator can close it. Mark these entries as unverified in the explorer.
+- If the program is immutable or closed, or if the address is not a program, nobody can take over the entry. Only its creator can close it. The explorer says on the program's page when the person who registered it does not control it.
 
 ## Roll back
 
@@ -221,4 +222,4 @@ Know this before you roll back:
 - All entries stay readable, including new and reclaimed entries. The rehearsal checks this.
 - **Anyone can register any program again.** Entries made during the rollback are not proof of ownership.
 - The new extension cannot register while the old program is live. Publish the previous extension version again.
-- The next push to `main` that touches the registry upgrades devnet again. Revert the program change on `main` too.
+- Starting the workflow on `main` upgrades devnet again. Revert the program change on `main` too.
