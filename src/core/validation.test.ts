@@ -17,7 +17,7 @@ import {
 } from "./validation";
 
 describe("validation - programNameSchema", () => {
-  it("accepts valid snake_case program names between 3 and 32 chars", () => {
+  it("accepts valid snake_case program names between 3 and 50 chars", () => {
     expect(programNameSchema.safeParse("abc").success).toBe(true);
     expect(validateProgramName("abc")).toBe("abc"); // min len 3
     expect(validateProgramName("solana_pilot")).toBe("solana_pilot");
@@ -28,7 +28,7 @@ describe("validation - programNameSchema", () => {
 
   it("rejects boundary violations (len-1 = 2, len+1 = 33)", () => {
     expect(() => validateProgramName("ab")).toThrow(); // len 2
-    expect(() => validateProgramName("a".repeat(33))).toThrow(); // len 33
+    expect(() => validateProgramName("a".repeat(51))).toThrow(); // len 51
   });
 
   it("rejects non-snake_case formats", () => {

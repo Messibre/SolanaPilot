@@ -15,6 +15,7 @@ import { resolveDeployTarget } from "../deploy/target";
 import { runProcess } from "../exec/processRunner";
 import { checkTools, type ToolCheck } from "../exec/toolCheck";
 import type { ProcessRunner } from "../exec/types";
+import { RegistryClient } from "../registry/client";
 import { showDiff } from "../vscodeAdapters/diffView";
 import { getProviderKey } from "../vscodeAdapters/secretStorage";
 import { createGateway, readConfig, readDeploySettings, saveProvider, settings } from "../vscodeAdapters/settings";
@@ -69,6 +70,10 @@ export class ChatPanel {
     if (ChatPanel.instance) ChatPanel.instance.panel.reveal(undefined, false);
     else ChatPanel.instance = new ChatPanel(context, deps);
     return ChatPanel.instance;
+  }
+
+  private get version(): string {
+    return (this.context.extension.packageJSON as { version: string }).version;
   }
 
   public static refresh(): void {
@@ -126,6 +131,7 @@ export class ChatPanel {
         runner: this.runner,
         createChain,
         runTests: createTestRunner(this.runner),
+        openRegistry: (target) => new RegistryClient({ target, version: this.version }),
         resolveTarget: (signal) =>
           resolveDeployTarget({ settings: readDeploySettings(), runner: this.runner, createChain, cwd: workspaceRoot() ?? "", signal }),
       }),
@@ -232,6 +238,8 @@ export class ChatPanel {
         return;
       case "deploy":
         return this.start("Deploy my program", "deploy");
+      case "register":
+        return this.start("Register my program", "register");
       case "frontend":
         return this.start("Create a web app for my program", "frontend");
     }

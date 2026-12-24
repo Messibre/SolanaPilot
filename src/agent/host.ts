@@ -68,17 +68,26 @@ export interface RunHost {
 }
 
 export interface RegistryEntry {
+  entryAddress: string;
   programId: string;
   registeredBy: string;
   name: string;
+  description: string;
+  /** Counted by the person who registered it, not by the network. */
+  deployments: number;
+}
+
+export interface RegistryReceipt {
+  signature: string;
+  entryAddress: string;
 }
 
 /** Writes to and reads from the on-chain registry. Every write is confirmed and read back. */
 export interface RegistryService {
   find(programId: string): Promise<RegistryEntry | undefined>;
   registerCostLamports(isUpdate: boolean): Promise<number>;
-  register(input: { programId: string; name: string; description: string; instructionCount: number }): Promise<{ signature: string; entryAddress: string }>;
-  recordDeployment(programId: string): Promise<{ signature: string; entryAddress: string }>;
+  register(input: { programId: string; name: string; description: string; instructionCount: number }): Promise<RegistryReceipt>;
+  recordDeployment(programId: string): Promise<RegistryReceipt>;
 }
 
 export interface TestRunInput {

@@ -149,7 +149,7 @@ export class ChatSession {
     this.deps.history.push({ role: "user", content: message, mode: "agent" });
     return this.run("agent", async (signal) => {
       const root = this.requireFolder();
-      const client = await (intent === "deploy" ? this.deps.getOptionalClient() : this.deps.getClient());
+      const client = await (intent === "deploy" || intent === "register" ? this.deps.getOptionalClient() : this.deps.getClient());
       const summary = await runProgram({
         root,
         prompt: message,

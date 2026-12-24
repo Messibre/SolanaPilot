@@ -11,7 +11,7 @@ import { BudgetedClient } from "./budgetedClient";
 import { BudgetTracker } from "./budget";
 import { buildUntilItWorks } from "./buildFlow";
 import { reviewProgram, testProgram } from "./checkFlow";
-import { deployAndRegister } from "./deployFlow";
+import { deployAndRegister, registerDeployed } from "./deployFlow";
 import type { RunEvent, RunHost, RunStep } from "./host";
 import { createContext, DeclinedError, plural, type RunContext, type RunInput, type RunOutcome, type RunSummary } from "./runContext";
 import { openExistingProgram, planAndWrite } from "./writeFlow";
@@ -80,6 +80,12 @@ function trackOpenStep(host: RunHost): { host: RunHost; close: (status: "failed"
 }
 
 async function runSteps(context: RunContext): Promise<void> {
+  if (context.intent === "register") {
+    await openExistingProgram(context);
+    await registerDeployed(context);
+    context.goTo("DONE");
+    return;
+  }
   if (context.intent === "deploy") await openExistingProgram(context);
   else await planAndWrite(context);
 

@@ -11,7 +11,7 @@ import type { RunHost, RunServices, RunStep, StepStatus, TestReport } from "./ho
 import { PipelineMachine, type PipelineStage } from "./pipeline";
 import type { ReviewResult } from "./stages/review";
 
-export type RunIntent = "create" | "change" | "deploy";
+export type RunIntent = "create" | "change" | "deploy" | "register";
 export type RunOutcome = "done" | "cancelled" | "failed" | "budget_exhausted";
 
 export interface RunInput {
@@ -42,7 +42,8 @@ export interface RunSummary {
   tests?: TestReport;
   review?: ReviewResult;
   deployed?: { programId: string; cluster: string; signature?: string };
-  registered?: { signature: string; entryAddress: string };
+  /** Without a signature the program was in the registry before this run. */
+  registered?: { signature?: string; entryAddress: string };
   usage: BudgetUsage;
   durationMs: number;
 }
@@ -74,9 +75,11 @@ export interface RunContext extends RunInput {
   goTo: (stage: PipelineStage) => void;
 }
 
+const START_STAGE: Record<RunIntent, PipelineStage> = { create: "PLAN", change: "PLAN", deploy: "BUILD", register: "DEPLOY" };
+
 export function createContext(input: RunInput, client: LlmClient): RunContext {
   const machine = new PipelineMachine({
-    initialStage: input.intent === "deploy" ? "BUILD" : "PLAN",
+    initialStage: START_STAGE[input.intent],
     maxFixes: input.intent === "deploy" ? 0 : undefined,
   });
   const context: RunContext = {

@@ -56,6 +56,12 @@
         "icon": "$(rocket)"
       },
       {
+        "command": "solanaPilot.registerProgram",
+        "title": "Register Program",
+        "category": "SolanaPilot",
+        "icon": "$(add)"
+      },
+      {
         "command": "solanaPilot.generateFrontend",
         "title": "Create Web App",
         "category": "SolanaPilot",

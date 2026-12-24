@@ -38,6 +38,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (idea?.trim()) await openPanel().start(idea.trim(), "create");
     },
     deployToDevnet: () => openPanel().start("Deploy my program", "deploy"),
+    registerProgram: () => openPanel().start("Register my program", "register"),
     generateFrontend: () => openPanel().start("Create a web app for my program", "frontend"),
     setApiKey: (provider) => setApiKey(context.secrets, provider as ProviderId | undefined),
     removeApiKey: () => removeApiKey(context.secrets),

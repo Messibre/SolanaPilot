@@ -119,6 +119,28 @@ async function registerAfterDeploy(context: RunContext, target: DeployTarget): P
   }
 }
 
+/** Registers a program that is on the network already, for example after "Not now". */
+export async function registerDeployed(context: RunContext): Promise<void> {
+  const { state, services } = context;
+  if (!services.openRegistry) throw new ConfigError("The registry is not available.");
+  context.step("register", "running", "Looking the program up");
+  const target = await services.resolveTarget(context.signal);
+  const deployed = state.programId ? await services.createChain(target.rpcUrl).programState(state.programId) : undefined;
+  if (!deployed) throw new ConfigError(`${state.programName} is not on ${target.cluster} yet. Deploy it first.`);
+  if (deployed.upgradeAuthority !== target.walletAddress) {
+    throw new ConfigError(`${state.programName} belongs to another wallet on ${target.cluster}, so yours cannot register it.`);
+  }
+  state.deployed = { programId: state.programId, cluster: target.cluster };
+  const registry = services.openRegistry(target);
+  const existing = await registry.find(state.programId);
+  if (existing?.registeredBy === target.walletAddress) {
+    state.registered = { entryAddress: existing.entryAddress };
+    context.step("register", "done", "It was in the registry already. Nothing was sent");
+    return;
+  }
+  await registerProgram(context, target, registry);
+}
+
 export async function registerProgram(context: RunContext, target: DeployTarget, registry: RegistryService): Promise<void> {
   const { state } = context;
   const { programId } = state;
