@@ -18,7 +18,7 @@ pub mod solanapilot_registry {
     use super::*;
 
     /// Register a newly generated program in the global registry
-    /// 
+    ///
     /// # Security
     /// - Validates program_id is a real deployed program (not system program or sysvars)
     /// - Validates all string inputs for length and format
@@ -35,21 +35,19 @@ pub mod solanapilot_registry {
         // ─────────────────────────────────────────────────────────────
         // INPUT VALIDATION
         // ─────────────────────────────────────────────────────────────
-        
+
         // Validate program_id is not a system account or common non-program sysvar keys
         require!(
-            program_id != System::id() 
-            && program_id != Clock::id()
-            && program_id != Rent::id(),
+            program_id != System::id() && program_id != Clock::id() && program_id != Rent::id(),
             ErrorCode::InvalidProgramId
         );
-        
+
         // Validate program name format (lowercase snake_case ASCII, 1..=50 chars)
         require!(
             is_valid_program_name(&program_name),
             ErrorCode::InvalidProgramName
         );
-        
+
         // Validate description
         require!(
             !description.trim().is_empty(),
@@ -59,13 +57,14 @@ pub mod solanapilot_registry {
             description.len() <= ProgramEntry::MAX_DESCRIPTION_LEN,
             ErrorCode::DescriptionTooLong
         );
-        
+
         // Validate instruction count
         require!(
-            instruction_count >= MIN_INSTRUCTION_COUNT && instruction_count <= MAX_INSTRUCTION_COUNT,
+            instruction_count >= MIN_INSTRUCTION_COUNT
+                && instruction_count <= MAX_INSTRUCTION_COUNT,
             ErrorCode::InvalidInstructionCount
         );
-        
+
         // Validate generator version
         require!(
             !generator_version.trim().is_empty(),
@@ -79,7 +78,7 @@ pub mod solanapilot_registry {
         // ─────────────────────────────────────────────────────────────
         // WRITE TO ACCOUNT
         // ─────────────────────────────────────────────────────────────
-        
+
         let entry = &mut ctx.accounts.program_entry;
         let clock = Clock::get()?;
 
@@ -97,7 +96,7 @@ pub mod solanapilot_registry {
         // ─────────────────────────────────────────────────────────────
         // EMIT EVENT (for indexers)
         // ─────────────────────────────────────────────────────────────
-        
+
         emit!(ProgramRegisteredEvent {
             program_id: entry.program_id,
             program_name: entry.program_name.clone(),
@@ -111,25 +110,25 @@ pub mod solanapilot_registry {
             entry.program_id,
             entry.creator
         );
-        
+
         Ok(())
     }
 
     /// Increment usage counter when someone deploys a registered program
-    /// 
+    ///
     /// # Security
     /// - ONLY the original creator can log deployments (enforced via account constraint + require!)
     /// - Uses checked arithmetic to prevent overflow
     /// - Emits DeploymentLoggedEvent
     pub fn log_deployment(ctx: Context<LogDeployment>) -> Result<()> {
         let entry = &mut ctx.accounts.program_entry;
-        
+
         // ── SECURITY: Only creator can increment their own program's count
         require!(
             ctx.accounts.authority.key() == entry.creator,
             ErrorCode::Unauthorized
         );
-        
+
         entry.deployment_count = entry
             .deployment_count
             .checked_add(1)
@@ -146,12 +145,12 @@ pub mod solanapilot_registry {
             entry.program_name,
             entry.deployment_count
         );
-        
+
         Ok(())
     }
 
     /// Update program metadata (description, instruction count)
-    /// 
+    ///
     /// # Security
     /// - ONLY the original creator can update (enforced via has_one = creator constraint)
     /// - Validates new input lengths and bounds
@@ -162,7 +161,7 @@ pub mod solanapilot_registry {
         new_instruction_count: Option<u8>,
     ) -> Result<()> {
         let entry = &mut ctx.accounts.program_entry;
-        
+
         // Update description if provided
         if let Some(desc) = new_description {
             require!(!desc.trim().is_empty(), ErrorCode::InvalidDescription);
@@ -172,7 +171,7 @@ pub mod solanapilot_registry {
             );
             entry.description = desc;
         }
-        
+
         // Update instruction count if provided
         if let Some(count) = new_instruction_count {
             require!(
@@ -181,7 +180,7 @@ pub mod solanapilot_registry {
             );
             entry.instruction_count = count;
         }
-        
+
         // Update last_updated timestamp
         entry.last_updated = Clock::get()?.unix_timestamp;
 
@@ -190,13 +189,13 @@ pub mod solanapilot_registry {
             last_updated: entry.last_updated,
             instruction_count: entry.instruction_count,
         });
-        
+
         msg!("📝 Updated program info: {}", entry.program_name);
         Ok(())
     }
 
     /// Close a program entry and reclaim rent (ONLY creator can close)
-    /// 
+    ///
     /// # Security
     /// - Prevents anyone from censoring others' entries (enforced via has_one = creator)
     /// - Returns rent safely to the creator (close = creator)
@@ -207,7 +206,10 @@ pub mod solanapilot_registry {
             creator: ctx.accounts.creator.key(),
         });
 
-        msg!("🗑️ Closed program entry: {}", ctx.accounts.program_entry.program_name);
+        msg!(
+            "🗑️ Closed program entry: {}",
+            ctx.accounts.program_entry.program_name
+        );
         Ok(())
     }
 }
@@ -247,7 +249,7 @@ pub struct LogDeployment<'info> {
         constraint = program_entry.creator == authority.key() @ ErrorCode::Unauthorized
     )]
     pub program_entry: Account<'info, ProgramEntry>,
-    
+
     /// The authority must be the original creator to prevent spam
     pub authority: Signer<'info>,
 }
@@ -263,7 +265,7 @@ pub struct UpdateProgramInfo<'info> {
         has_one = creator @ ErrorCode::Unauthorized
     )]
     pub program_entry: Account<'info, ProgramEntry>,
-    
+
     pub creator: Signer<'info>,
 }
 
@@ -279,7 +281,7 @@ pub struct CloseProgramEntry<'info> {
         close = creator  // Return rent safely to creator
     )]
     pub program_entry: Account<'info, ProgramEntry>,
-    
+
     #[account(mut)]
     pub creator: Signer<'info>,
 }
@@ -291,19 +293,19 @@ pub struct CloseProgramEntry<'info> {
 #[account]
 #[derive(InitSpace)]
 pub struct ProgramEntry {
-    pub program_id: Pubkey,                                        // 32
+    pub program_id: Pubkey, // 32
     #[max_len(MAX_PROGRAM_NAME_LEN)]
-    pub program_name: String,                                      // 4 + 50
+    pub program_name: String, // 4 + 50
     #[max_len(MAX_DESCRIPTION_LEN)]
-    pub description: String,                                       // 4 + 200
-    pub instruction_count: u8,                                     // 1
-    pub creator: Pubkey,                                           // 32
-    pub registered_at: i64,                                        // 8
-    pub last_updated: i64,                                         // 8
+    pub description: String, // 4 + 200
+    pub instruction_count: u8, // 1
+    pub creator: Pubkey,    // 32
+    pub registered_at: i64, // 8
+    pub last_updated: i64,  // 8
     #[max_len(MAX_GENERATOR_VERSION_LEN)]
-    pub generator_version: String,                                 // 4 + 20
-    pub deployment_count: u64,                                     // 8
-    pub bump: u8,                                                  // 1
+    pub generator_version: String, // 4 + 20
+    pub deployment_count: u64, // 8
+    pub bump: u8,           // 1
 }
 // Total space: 8 + 32 + 54 + 204 + 1 + 32 + 8 + 8 + 24 + 8 + 1 = 380 bytes
 
@@ -353,15 +355,12 @@ pub struct ProgramEntryClosedEvent {
 
 /// Validates program name is snake_case ASCII
 fn is_valid_program_name(value: &str) -> bool {
-    if value.is_empty() 
-       || value.len() > ProgramEntry::MAX_NAME_LEN 
-       || !value.is_ascii() 
-    {
+    if value.is_empty() || value.len() > ProgramEntry::MAX_NAME_LEN || !value.is_ascii() {
         return false;
     }
 
     let mut chars = value.chars();
-    
+
     // First character must be lowercase letter
     let Some(first) = chars.next() else {
         return false;
@@ -418,26 +417,17 @@ mod tests {
 
     #[test]
     fn test_invalid_program_names() {
-        assert!(!is_valid_program_name(""));              // empty
-        assert!(!is_valid_program_name("My_Program"));    // uppercase
-        assert!(!is_valid_program_name("2_program"));     // starts with digit
-        assert!(!is_valid_program_name("my-program"));    // hyphen not allowed
-        assert!(!is_valid_program_name("my program"));    // space not allowed
-        assert!(!is_valid_program_name("_program"));      // starts with underscore
+        assert!(!is_valid_program_name("")); // empty
+        assert!(!is_valid_program_name("My_Program")); // uppercase
+        assert!(!is_valid_program_name("2_program")); // starts with digit
+        assert!(!is_valid_program_name("my-program")); // hyphen not allowed
+        assert!(!is_valid_program_name("my program")); // space not allowed
+        assert!(!is_valid_program_name("_program")); // starts with underscore
     }
 
     #[test]
     fn test_program_entry_space() {
-        let expected: usize = 32
-            + (4 + 50)
-            + (4 + 200)
-            + 1
-            + 32
-            + 8
-            + 8
-            + (4 + 20)
-            + 8
-            + 1;
+        let expected: usize = 32 + (4 + 50) + (4 + 200) + 1 + 32 + 8 + 8 + (4 + 20) + 8 + 1;
 
         assert_eq!(ProgramEntry::INIT_SPACE, expected);
         assert_eq!(8 + ProgramEntry::INIT_SPACE, 8 + expected);
