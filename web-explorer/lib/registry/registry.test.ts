@@ -19,7 +19,6 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       registeredAt: new Date(1000).toISOString(),
       lastDeployed: new Date(1000).toISOString(),
       registryPda: "11111111111111111111111111111111",
-      category: "",
     },
     {
       programId: "22222222222222222222222222222222",
@@ -32,7 +31,6 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       registeredAt: new Date(2000).toISOString(),
       lastDeployed: new Date(2000).toISOString(),
       registryPda: "22222222222222222222222222222222",
-      category: "",
     },
     {
       programId: "33333333333333333333333333333333",
@@ -45,7 +43,6 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
       registeredAt: new Date(3000).toISOString(),
       lastDeployed: new Date(3000).toISOString(),
       registryPda: "33333333333333333333333333333333",
-      category: "",
     },
   ];
 
@@ -126,23 +123,25 @@ describe("Explorer Data Layer & Registry Query (T-068)", () => {
   });
 
   describe("5. Server-side query (T-083)", () => {
+    const registry = { entries: samplePrograms, skipped: 1, readAt: "2026-01-01T00:00:00.000Z", isStale: false };
+
     it("defaults sort to recent and ignores unknown sort values", () => {
       const parsed = parseProgramsQuery({ sort: "drop table" });
       expect(parsed.ok && parsed.data.sort).toBe("recent");
     });
 
     it("filters, sorts and paginates, with stats over the whole registry", () => {
-      const page = queryPrograms(samplePrograms, { pageSize: 2, offset: 0, sort: "name" }, 1);
+      const page = queryPrograms(registry, { pageSize: 2, offset: 0, sort: "name" });
       expect(page.programs.map((p) => p.programName)).toEqual(["AMM DEX", "NFT Marketplace"]);
       expect(page.total).toBe(3);
       expect(page.skipped).toBe(1);
-      expect(page.stats).toEqual({ totalPrograms: 3, totalDeployments: 6, totalInstructions: 6 });
-      const next = queryPrograms(samplePrograms, { pageSize: 2, offset: 2, sort: "name" });
+      expect(page.stats).toEqual({ totalPrograms: 3 });
+      const next = queryPrograms(registry, { pageSize: 2, offset: 2, sort: "name" });
       expect(next.programs.map((p) => p.programName)).toEqual(["Token Vault"]);
     });
 
     it("search matches name, description, program id and creator", () => {
-      const page = queryPrograms(samplePrograms, { pageSize: 20, offset: 0, sort: "recent", search: "market" });
+      const page = queryPrograms(registry, { pageSize: 20, offset: 0, sort: "recent", search: "market" });
       expect(page.programs.map((p) => p.programName)).toEqual(["NFT Marketplace", "AMM DEX"]);
     });
   });

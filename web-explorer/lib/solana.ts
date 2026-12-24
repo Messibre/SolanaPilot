@@ -3,7 +3,7 @@ import { BorshAccountsCoder, type Idl } from "@anchor-lang/core";
 import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import idlJson from "./idl.json";
-import type { Program as RegistryProgram } from "./mock-data";
+import type { ProgramRecord as RegistryProgram, RegistrySnapshot } from "./registry";
 import { validateClientEnv, type SolanaNetwork } from "./env";
 import type { RegistryErrorCode } from "./registry";
 import { shareLoad } from "./shared-load";
@@ -166,7 +166,6 @@ export function decodeRegistryAccounts(
         registeredAt: toIsoFromUnixSeconds(d.registered_at),
         version: asString(d.generator_version),
         registryPda: typeof pubkey === "string" ? pubkey : pubkey.toBase58(),
-        category: "",
         lastDeployed: toIsoFromUnixSeconds(d.last_updated),
       });
     } catch {
@@ -212,18 +211,20 @@ export async function fetchRegistryEntries(options: { source: ProgramAccountsSou
 
 /**
  * The live registry read. The network is checked once by its genesis hash, so the explorer never shows
- * entries of another network as devnet. Results and failures are shared between requests.
+ * entries of another network as devnet. Results and failures are shared between requests. When the
+ * network stops answering, the last good read is served, marked as stale.
  */
 export function createRegistryReader(options: {
   rpc: RegistryRpc;
   network: SolanaNetwork;
   cacheMs: number;
   now?: () => number;
-}): () => Promise<RegistryFetchResult> {
-  const { rpc, network, cacheMs, now } = options;
+}): () => Promise<RegistrySnapshot> {
+  const { rpc, network, cacheMs, now = Date.now } = options;
   let networkChecked = false;
+  let lastGood: RegistrySnapshot | undefined;
 
-  async function read(): Promise<RegistryFetchResult> {
+  async function read(): Promise<RegistrySnapshot> {
     if (!networkChecked) {
       const hash = await rpc.getGenesisHash().catch((cause: unknown) => {
         throw new RegistryError("rpc_unreachable", "The Solana RPC endpoint could not be reached.", { cause });
@@ -233,16 +234,23 @@ export function createRegistryReader(options: {
       }
       networkChecked = true;
     }
-    return fetchRegistryEntries({ source: rpc });
+    const result = await fetchRegistryEntries({ source: rpc });
+    lastGood = { ...result, readAt: new Date(now()).toISOString(), isStale: false };
+    return lastGood;
   }
 
-  return shareLoad(read, { okMs: cacheMs, errorMs: Math.min(cacheMs, 10_000), now });
+  const shared = shareLoad(read, { okMs: cacheMs, errorMs: Math.min(cacheMs, 10_000), now });
+  return () =>
+    shared().catch((err: unknown) => {
+      if (lastGood && err instanceof RegistryError && err.code === "rpc_unreachable") return { ...lastGood, isStale: true };
+      throw err;
+    });
 }
 
-let defaultReader: (() => Promise<RegistryFetchResult>) | undefined;
+let defaultReader: (() => Promise<RegistrySnapshot>) | undefined;
 
 /** The registry as this server sees it (cached for 30 s per instance; REGISTRY_CACHE_TTL_MS overrides). */
-export function readRegistry(): Promise<RegistryFetchResult> {
+export function readRegistry(): Promise<RegistrySnapshot> {
   defaultReader ??= createRegistryReader({
     rpc: new Connection(getRpcUrl(), {
       commitment: "confirmed",

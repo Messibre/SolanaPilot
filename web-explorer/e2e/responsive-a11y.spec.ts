@@ -98,7 +98,7 @@ test.describe("responsive, states and accessibility (T-092)", () => {
     await mockRpc.setMode("down");
     await page.reload();
     // RPC "down" resets connections; the server gives up after its retries, which can take a while.
-    await expect(page.getByRole("status", { name: /demo mode banner/i })).toContainText("RPC unreachable", { timeout: 30_000 });
+    await expect(page.getByRole("status").filter({ hasText: "does not answer right now" })).toBeVisible({ timeout: 30_000 });
     await noHorizontalScroll(page);
   });
 

@@ -3,16 +3,15 @@
 import { useState } from "react";
 import { ExternalLink, Copy, Check } from "lucide-react";
 import {
-  type Program,
   formatRelativeTime,
   truncateAddress,
   getSolanaExplorerUrl,
   formatVersion,
-} from "@/lib/mock-data";
-import { Badge } from "@/components/ui/badge";
+} from "@/lib/format";
+import type { ProgramRecord } from "@/lib/registry";
 
 interface ProgramTableProps {
-  programs: Program[];
+  programs: ProgramRecord[];
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -51,9 +50,9 @@ export function ProgramTable({ programs }: ProgramTableProps) {
             <tr>
               <th scope="col" className="px-4 py-3 font-medium">Program</th>
               <th scope="col" className="px-4 py-3 font-medium">Program ID</th>
-              <th scope="col" className="px-4 py-3 font-medium">Authority</th>
+              <th scope="col" className="px-4 py-3 font-medium">Registered by</th>
               <th scope="col" className="px-4 py-3 font-medium text-center">Instructions</th>
-              <th scope="col" className="px-4 py-3 font-medium text-center">Deployments</th>
+              <th scope="col" className="px-4 py-3 font-medium text-center">Deployments (own count)</th>
               <th scope="col" className="px-4 py-3 font-medium">Registered</th>
               <th scope="col" className="px-4 py-3 font-medium text-right">Links</th>
             </tr>
@@ -71,18 +70,11 @@ export function ProgramTable({ programs }: ProgramTableProps) {
                     <div className="font-medium text-foreground">
                       {program.programName}
                     </div>
+                    <p className="mt-0.5 max-w-sm text-xs text-text-muted line-clamp-2">{program.description}</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span className="text-[11px] text-text-muted font-mono">
                         {formatVersion(program.version)}
                       </span>
-                      {program.category && (
-                        <>
-                          <span className="text-text-muted text-[10px]">•</span>
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-border text-text-muted">
-                            {program.category}
-                          </Badge>
-                        </>
-                      )}
                     </div>
                   </td>
 
@@ -94,11 +86,11 @@ export function ProgramTable({ programs }: ProgramTableProps) {
                     </div>
                   </td>
 
-                  {/* Authority with Copy */}
+                  {/* Registered by, with copy */}
                   <td className="px-4 py-3 font-mono text-xs text-text-muted whitespace-nowrap">
                     <div className="flex items-center gap-1">
                       <span>{truncateAddress(program.creator, 5)}</span>
-                      <CopyButton text={program.creator} label="Authority address" />
+                      <CopyButton text={program.creator} label="wallet address" />
                     </div>
                   </td>
 

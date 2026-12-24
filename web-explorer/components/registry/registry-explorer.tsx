@@ -2,24 +2,23 @@
 
 import { useState, useDeferredValue, useEffect, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { StatsBar } from "./stats-bar";
 import { SearchControls } from "./search-controls";
 import { ProgramTable } from "./program-table";
-import { SkeletonGrid, SkeletonStats } from "./skeleton-cards";
+import { SkeletonGrid } from "./skeleton-cards";
 import { EmptyNoPrograms, EmptyNoResults } from "./empty-states";
 import { ErrorState } from "./error-state";
-import { MOCK_PROGRAMS } from "@/lib/mock-data";
+import { StaleNotice } from "./stale-notice";
+import { NETWORK } from "@/lib/format";
 import {
   PAGE_SIZES,
   REGISTRY_ERROR_TEXT,
   isRegistryErrorCode,
-  queryPrograms,
   type ProgramsResponse,
   type RegistryErrorCode,
   type SortOption,
 } from "@/lib/registry";
 
-type DataSource = "loading" | "live" | "mock" | "error";
+type DataSource = "loading" | "live" | "error";
 
 interface Query {
   search: string;
@@ -30,7 +29,7 @@ interface Query {
 
 /**
  * Registry explorer. All chain data comes from `/api/programs` (server-side reads, F-04).
- * Demo rows are shown ONLY when the server reports the RPC as unreachable (F-23).
+ * Without data it says what is wrong. It never fills the page with examples.
  */
 export function RegistryExplorer() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -77,13 +76,8 @@ export function RegistryExplorer() {
     }
 
     setErrorCode(code);
-    if (code === "rpc_unreachable") {
-      setPage(queryPrograms(MOCK_PROGRAMS, { ...q, search: q.search.trim() || undefined }));
-      setDataSource("mock");
-    } else {
-      setPage(null);
-      setDataSource("error");
-    }
+    setPage(null);
+    setDataSource("error");
   }, []);
 
   useEffect(() => {
@@ -109,7 +103,6 @@ export function RegistryExplorer() {
 
   const isLoading = dataSource === "loading";
   const isLive = dataSource === "live";
-  const isMock = dataSource === "mock";
   const total = page?.total ?? 0;
   const programs = page?.programs ?? [];
   const registryIsEmpty = (page?.stats.totalPrograms ?? 0) === 0;
@@ -125,54 +118,19 @@ export function RegistryExplorer() {
           <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground text-balance">
             Registry explorer
           </h1>
-          {(isLive || isMock) && (
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] sm:text-xs font-medium ${
-                isLive
-                  ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/30"
-              }`}
-              aria-label={isLive ? "Devnet live data" : "Mock demo data"}
-            >
-              <span className={`size-1.5 rounded-full ${isLive ? "bg-emerald-400" : "bg-amber-300"}`} aria-hidden="true" />
-              {isLive ? "Devnet Live" : "Demo Data"}
-            </span>
-          )}
         </div>
         <p className="text-muted-foreground text-xs sm:text-sm">
-          Browse programs registered from the VS Code extension on Solana devnet.
+          Programs on Solana {NETWORK}, registered from the VS Code extension. Names, descriptions and deployment
+          numbers come from the person who registered the program. Nobody has checked them.
         </p>
       </div>
 
-      {/* Demo data: only when the RPC is unreachable, and the banner says so */}
-      {isMock && (
-        <div
-          role="status"
-          aria-label="Demo mode banner"
-          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-amber-950 dark:text-amber-100"
-        >
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-900 dark:text-amber-300">
-              Demo Data Mode
-            </span>
-            <span>
-              {errorCode ? `${REGISTRY_ERROR_TEXT[errorCode]}. ` : ""}Showing sample registry entries, not real on-chain data.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={retry}
-            className="text-xs font-medium text-amber-900 dark:text-amber-300 underline underline-offset-2 hover:opacity-80 transition-colors"
-          >
-            Retry live fetch
-          </button>
-        </div>
-      )}
+      {isLive && page?.isStale && <StaleNotice readAt={page.readAt} />}
 
-      {/* Decode/IDL errors: no demo data, say exactly what happened */}
+      {/* No data: say exactly what happened */}
       {dataSource === "error" && errorCode && (
         <ErrorState
-          message={`${REGISTRY_ERROR_TEXT[errorCode]}. The registry returned data this explorer cannot read.`}
+          message={`${REGISTRY_ERROR_TEXT[errorCode]}. ${errorCode === "rpc_unreachable" ? "Try again in a minute." : "The registry cannot be shown right now."}`}
           onRetry={retry}
         />
       )}
@@ -184,21 +142,10 @@ export function RegistryExplorer() {
         </div>
       )}
 
-      {/* Stats Bar */}
-      {isLoading ? (
-        <SkeletonStats />
-      ) : page ? (
-        <StatsBar
-          totalPrograms={page.stats.totalPrograms}
-          totalDeployments={page.stats.totalDeployments}
-          totalInstructions={page.stats.totalInstructions}
-        />
-      ) : null}
-
       {/* Empty registry (live, nothing registered yet) */}
       {isLive && registryIsEmpty && <EmptyNoPrograms />}
 
-      {(isLive || isMock) && !registryIsEmpty && (
+      {isLive && !registryIsEmpty && (
         <>
           <SearchControls
             searchQuery={searchQuery}

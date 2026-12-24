@@ -1,9 +1,10 @@
 import { Metadata } from "next";
 import { Header, MobileNav } from "@/components/registry/header";
+import { StaleNotice } from "@/components/registry/stale-notice";
 import { Footer } from "@/components/registry/footer";
 import { REGISTRY_ERROR_TEXT, recentActivity } from "@/lib/registry";
 import { registryForActivity } from "@/lib/registry/server";
-import { formatRelativeTime, truncateAddress } from "@/lib/mock-data";
+import { formatRelativeTime, truncateAddress } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Activity | SolanaPilot Registry",
@@ -36,6 +37,8 @@ export default async function ActivityPage() {
               </p>
             </div>
 
+            {result.ok && result.isStale && result.readAt && <StaleNotice readAt={result.readAt} />}
+
             {!result.ok ? (
               <p role="alert" className="rounded-lg border border-danger/40 bg-surface px-4 py-3 text-xs text-danger">
                 {REGISTRY_ERROR_TEXT[result.code]}. Activity cannot be shown right now.
@@ -51,7 +54,7 @@ export default async function ActivityPage() {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{item.program.programName}</p>
                       <p className="font-mono text-[11px] text-text-muted">
-                        by {truncateAddress(item.program.creator)}
+                        registered by {truncateAddress(item.program.creator)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 text-xs">

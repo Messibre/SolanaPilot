@@ -1,18 +1,32 @@
 import bs58 from "bs58";
-import type { Program } from "@/lib/mock-data";
 
 /**
  * Client-safe registry helpers (no RPC, no Anchor, no database).
  * Server-side reads live in `lib/solana.ts` (server-only); the browser talks to `/api/programs`.
  */
 
-/** A decoded registry entry, as returned by `/api/programs`. */
-export type ProgramRecord = Program;
+/**
+ * A decoded registry entry, as returned by `/api/programs`. Name, description, version, instruction
+ * and deployment counts are what the person who registered the program wrote. The network checks none of them.
+ */
+export interface ProgramRecord {
+  programId: string;
+  programName: string;
+  description: string;
+  instructionCount: number;
+  deploymentCount: number;
+  /** The wallet that registered the program. */
+  creator: string;
+  registeredAt: string;
+  version: string;
+  registryPda: string;
+  lastDeployed: string;
+}
 
 export type RegistryErrorCode = "rpc_unreachable" | "wrong_network" | "idl_mismatch" | "decode_failed";
 
 export const REGISTRY_ERROR_TEXT: Record<RegistryErrorCode, string> = {
-  rpc_unreachable: "RPC unreachable",
+  rpc_unreachable: "The Solana network does not answer",
   wrong_network: "The explorer is connected to the wrong Solana network",
   idl_mismatch: "Registry IDL mismatch",
   decode_failed: "Registry data could not be decoded",
@@ -28,8 +42,6 @@ export const PAGE_SIZES = [10, 20, 50] as const;
 
 export interface RegistryStats {
   totalPrograms: number;
-  totalDeployments: number;
-  totalInstructions: number;
 }
 
 /** Successful `/api/programs` response body. */
@@ -41,6 +53,10 @@ export interface ProgramsResponse {
   /** Accounts that could not be decoded (whole registry, not just this page). */
   skipped: number;
   stats: RegistryStats;
+  /** When the registry was read from the network. */
+  readAt: string;
+  /** true = the network does not answer now, and this is the last good read. */
+  isStale: boolean;
 }
 
 /** Error `/api/programs` response body. */
@@ -179,27 +195,25 @@ export function sortPrograms(programs: ProgramRecord[], sort: SortOption): Progr
   return out;
 }
 
-export function computeStats(programs: ProgramRecord[]): RegistryStats {
-  return {
-    totalPrograms: programs.length,
-    totalDeployments: programs.reduce((sum, p) => sum + p.deploymentCount, 0),
-    totalInstructions: programs.reduce((sum, p) => sum + p.instructionCount, 0),
-  };
+/** One read of the whole registry. */
+export interface RegistrySnapshot {
+  entries: ProgramRecord[];
+  skipped: number;
+  readAt: string;
+  isStale: boolean;
 }
 
-/** Filter → sort → paginate. Shared by the API route and the client's demo-data mode. */
-export function queryPrograms(
-  all: ProgramRecord[],
-  params: ProgramsQueryParams,
-  skipped = 0,
-): ProgramsResponse {
-  const filtered = sortPrograms(filterPrograms(all, params), params.sort);
+/** Filter → sort → paginate. */
+export function queryPrograms(registry: RegistrySnapshot, params: ProgramsQueryParams): ProgramsResponse {
+  const filtered = sortPrograms(filterPrograms(registry.entries, params), params.sort);
   return {
     programs: filtered.slice(params.offset, params.offset + params.pageSize),
     total: filtered.length,
     offset: params.offset,
     pageSize: params.pageSize,
-    skipped,
-    stats: computeStats(all),
+    skipped: registry.skipped,
+    stats: { totalPrograms: registry.entries.length },
+    readAt: registry.readAt,
+    isStale: registry.isStale,
   };
 }

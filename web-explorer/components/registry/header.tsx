@@ -1,5 +1,6 @@
 "use client";
 
+import { NETWORK } from "@/lib/format";
 import { Compass, FolderCode, Activity, User } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -74,7 +75,7 @@ export function Header() {
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-border text-[11px] font-medium text-text-muted">
               <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-              <span>Devnet</span>
+              <span className="capitalize">{NETWORK}</span>
             </div>
 
             <ThemeToggle />
