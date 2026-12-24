@@ -66,6 +66,15 @@ describe("the demo", () => {
     expect(sent).toContainEqual({ type: "step", step: "plan", status: "done", text: "demo_counter, the demo's fixed example" });
   });
 
+  it("does not count as a review of the code", async () => {
+    const world = new FakeWorld();
+    await open(world, new ScriptedClient(answers), ["deploy"]).session.ask("Create a vault", "agent");
+    const { session, sent } = open(world);
+    await session.start("Deploy my program", "deploy");
+    expect(sent).toContainEqual(expect.objectContaining({ type: "approval", kind: "override" }));
+    expect(sent).toContainEqual({ type: "step", step: "review", status: "done", text: "No AI review. The built-in checks found nothing" });
+  });
+
   it("shows why a build failed, not that the demo cannot fix it", async () => {
     const world = new FakeWorld({ builds: [{ exitCode: 1, stderr: `error[E1]: broken\n  --> ${DEMO_LIB}:2:1\n` }] });
     const { session, last } = open(world);
@@ -86,6 +95,41 @@ describe("a build that fails for another reason than the code", () => {
     expect(last("error")?.text).toMatch(/^The build could not download/);
     expect(last("error")?.text).toContain("Could not connect to server");
     expect(last("error")?.actions[0].action).toBe("retry");
+  });
+});
+
+describe("the next button after a run", () => {
+  const failedTests = { passed: 0, failed: 1, tests: [{ title: "keeps the money safe", passed: false }] };
+  const asked = (sent: WebviewOutgoingMessage[], kind: string) => sent.filter((m) => m.type === "approval" && m.kind === kind);
+
+  it("Deploy does not forget failed tests: it runs them again and asks", async () => {
+    const { session, sent, last } = open(new FakeWorld({ tests: failedTests }), new ScriptedClient(answers), ["override"]);
+    await session.ask("Create a vault", "agent");
+    expect(last("result")?.actions[0].action).toBe("deploy");
+    await session.start("Deploy my program", "deploy");
+    expect(asked(sent, "override")).toHaveLength(2);
+    expect(JSON.stringify(asked(sent, "override")[1])).toContain("keeps the money safe");
+    expect(asked(sent, "deploy")).toEqual([]);
+  });
+
+  it("Try again builds the files that are there, and asks for tests only", async () => {
+    const offline = { exitCode: 1, stderr: "error: failed to get `anchor-lang` as a dependency\n" };
+    const client = new ScriptedClient(answers);
+    const { session, last } = open(new FakeWorld({ builds: [offline, {}] }), client, ["deploy"]);
+    await session.ask("Create a vault", "agent");
+    await session.retry();
+    expect(last("runEnded")?.outcome).toBe("done");
+    expect(client.calls.map((call) => call.purpose)).toEqual(["plan", "generate", "tests", "review"]);
+  });
+
+  it("means the program of the last run when the folder has two", async () => {
+    const world = new FakeWorld();
+    writeProject(world.root, { "programs/shop/Cargo.toml": '[package]\nname = "shop"\n', "programs/shop/src/lib.rs": "// shop" });
+    const { session, last } = open(world, new ScriptedClient(answers), ["deploy"]);
+    await session.ask("Create a vault", "agent");
+    await session.start("Deploy my program", "deploy");
+    expect(last("runEnded")?.outcome).toBe("done");
+    expect(last("result")?.programName).toBe("my_vault");
   });
 });
 

@@ -11,7 +11,8 @@ import type { RunHost, RunServices, RunStep, StepStatus, TestReport } from "./ho
 import { PipelineMachine, type PipelineStage } from "./pipeline";
 import type { ReviewResult } from "./stages/review";
 
-export type RunIntent = "create" | "change" | "deploy" | "register";
+/** "resume" goes on with files that an earlier run wrote. */
+export type RunIntent = "create" | "change" | "resume" | "deploy" | "register";
 export type RunOutcome = "done" | "cancelled" | "failed" | "budget_exhausted";
 
 export interface RunInput {
@@ -81,7 +82,7 @@ export interface RunContext extends RunInput {
   goTo: (stage: PipelineStage) => void;
 }
 
-const START_STAGE: Record<RunIntent, PipelineStage> = { create: "PLAN", change: "PLAN", deploy: "BUILD", register: "DEPLOY" };
+const START_STAGE: Record<RunIntent, PipelineStage> = { create: "PLAN", change: "PLAN", resume: "BUILD", deploy: "BUILD", register: "DEPLOY" };
 
 export function createContext(input: RunInput, client: LlmClient): RunContext {
   const machine = new PipelineMachine({

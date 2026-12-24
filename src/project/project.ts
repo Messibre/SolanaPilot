@@ -64,6 +64,17 @@ export function readProgramDescription(root: string, programName: string): strin
   }
 }
 
+/** Tests of this program from an earlier run: files in tests/ that name it. Empty when they could not run. */
+export function listTestFiles(root: string, programName: string): string[] {
+  const folder = path.join(root, "tests");
+  if (!fs.existsSync(folder) || !["package.json", "tsconfig.json"].every((file) => fs.existsSync(path.join(root, file)))) return [];
+  return fs
+    .readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .map((file) => `tests/${file.split(path.sep).join("/")}`)
+    .filter((file) => file.endsWith(".ts") && new RegExp(`\\b${programName}\\b`).test(`${file} ${readWorkspaceFile(root, file) ?? ""}`))
+    .sort();
+}
+
 /** Text of several files for a prompt, each under its path. */
 export function formatSources(files: readonly FileToWrite[]): string {
   return files.map((file) => `// FILE: ${file.path}\n${file.content}`).join("\n\n");

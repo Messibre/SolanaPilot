@@ -71,7 +71,7 @@ function describe(request: ApprovalRequest): Content {
       const problems = [
         ...request.findings.map((f) => `Serious: ${f.issue} (${f.location})`),
         ...request.failedTests.map((t) => `Test failed: ${t.title}`),
-        ...(request.reviewMissing ? ["No AI review was done, because no key is saved. Only the built-in checks ran."] : []),
+        ...(request.reviewMissing ? ["No AI has reviewed the code. Only the built-in checks ran."] : []),
       ];
       return {
         title: "Deploy even with these problems?",

@@ -21,12 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed tests for removed parts: "Rows per page", disabled page buttons, and the browser loading the list itself. New tests cover the parts that replace them.
 - Errors in the panel say what changed on disk and on the network, and offer the next action. A deploy that was stopped says that a part may be on the network.
 - When a write fails halfway, the panel names exactly the files that were written.
+- **Try again** goes on with the written files. The buttons mean the program of the last run when a folder has several.
 - **After a test with a new user.** The demo goes on with its program after a stopped run, says that it always builds the same one, and says that it
   cannot change it. **Build a Program** can change a program. A build that fails because of the internet says so and does not ask the AI for a fix.
   The button to start the web app is visible. The web app uses your local network address. Versions that are too old are reported, and so is a
   missing wallet. On a local network the panel gives the command for test SOL and does not offer a registry that is not there. **Check Tools** answers.
 
 ### Security
+- **Deploy** after failed tests no longer forgets them. It runs the tests again and asks before it goes on.
+- The demo's fixed text no longer counts as an AI review of your code.
 - A test file can no longer print a made-up "all passed" result. Results come from the test tool's own report and must match its exit code.
 - Creating a web app no longer overwrites a file that you changed while the preview was open.
 - Share images of programs are drawn once and kept, and new ones are limited. Before, anyone could block the website by asking for them.

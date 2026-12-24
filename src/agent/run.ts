@@ -10,7 +10,7 @@ import { redactString } from "../security/redact";
 import { BudgetedClient } from "./budgetedClient";
 import { BudgetTracker } from "./budget";
 import { buildUntilItWorks } from "./buildFlow";
-import { reviewProgram, testProgram } from "./checkFlow";
+import { reviewProgram, runExistingTests, testProgram } from "./checkFlow";
 import { deployAndRegister, registerDeployed } from "./deployFlow";
 import type { RunEvent, RunHost, RunStep } from "./host";
 import { createContext, DeclinedError, firstSentence, plural, type RunContext, type RunInput, type RunOutcome, type RunSummary } from "./runContext";
@@ -88,15 +88,13 @@ async function runSteps(context: RunContext): Promise<void> {
     context.goTo("DONE");
     return;
   }
-  if (context.intent === "deploy") await openExistingProgram(context);
+  if (context.intent === "deploy" || context.intent === "resume") await openExistingProgram(context);
   else await planAndWrite(context);
 
   await buildUntilItWorks(context);
 
-  if (context.intent !== "deploy") {
-    context.goTo("TEST");
-    await testProgram(context);
-  }
+  context.goTo("TEST");
+  await (context.intent === "deploy" ? runExistingTests(context) : testProgram(context));
   context.goTo("REVIEW");
   await reviewProgram(context);
   context.goTo("AWAIT_DEPLOY_CONFIRM");

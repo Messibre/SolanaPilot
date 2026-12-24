@@ -8,7 +8,6 @@ import { createFrontend } from "../agent/frontendRun";
 import type { ApprovalRequest, RunEvent, RunHost, RunServices, RunStep } from "../agent/host";
 import { runProgram } from "../agent/run";
 import { DeclinedError, type RunIntent, type RunOutcome, type RunSummary } from "../agent/runContext";
-import { isDemo } from "../ai/providers/demo";
 import type { LlmClient } from "../ai/types";
 import type { BudgetsConfig } from "../core/config";
 import { ConfigError, RunCancelledError } from "../core/errors";
@@ -51,7 +50,8 @@ interface PendingApproval {
 const STEPS: Record<RunIntent | "frontend" | "talk", readonly RunStep[]> = {
   create: ["plan", "files", "build", "tests", "review", "deploy", "register"],
   change: ["plan", "files", "build", "tests", "review", "deploy", "register"],
-  deploy: ["build", "review", "deploy", "register"],
+  resume: ["build", "tests", "review", "deploy", "register"],
+  deploy: ["build", "tests", "review", "deploy", "register"],
   register: ["register"],
   frontend: ["files"],
   talk: [],
@@ -189,6 +189,7 @@ export class ChatSession {
         root,
         prompt: message,
         intent,
+        programName: this.lastSummary?.programName,
         client,
         services: this.deps.services(),
         host: this.createHost(),
@@ -196,8 +197,8 @@ export class ChatSession {
         signal,
       });
       this.lastSummary = summary;
-      // The program exists now, so a second try has to change it instead of creating it again.
-      if (intent === "create" && !isDemo(client) && summary.filesWritten.length > 0) this.repeat = () => this.start(message, "change");
+      // The files are written, so a second try goes on with them instead of asking the AI for new ones.
+      if ((intent === "create" || intent === "change") && summary.filesWritten.length > 0) this.repeat = () => this.start(message, "resume");
       this.deps.onSummary(summary);
       this.deps.history.push({ role: "assistant", content: summary.text, mode: "agent" });
       this.deps.send(summary.failure ? errorMessage(summary.failure, summary) : resultMessage(summary));
@@ -213,6 +214,7 @@ export class ChatSession {
       await createFrontend({
         root,
         prompt: message,
+        programName: this.lastSummary?.programName,
         client: await this.deps.getClient(),
         network: this.deps.network(),
         host: this.createHost(),

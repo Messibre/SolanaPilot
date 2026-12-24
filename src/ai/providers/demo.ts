@@ -198,11 +198,6 @@ const ANSWERS: Partial<Record<LlmPurpose, unknown>> = {
     needsHumanReview: false,
   },
   frontend: { files: [{ path: "app/src/App.tsx", content: APP }], needsHumanReview: false },
-  review: {
-    summary: "This is the demo's fixed text, not a real review. SolanaPilot's built-in checks did run.",
-    findings: [],
-    needsHumanReview: false,
-  },
 };
 
 export const DEMO_PROGRAM_NAME = NAME;

@@ -13,15 +13,15 @@ import { DeclinedError, type RunContext } from "./runContext";
 import { generateStage } from "./stages/generate";
 import { planStage, type PlanOutput } from "./stages/plan";
 
-/** Finds the one program meant by the user, or explains the choice. */
+/** Finds the program meant by the user: named in the text, or `wanted` from the last run, or the only one. */
 export function chooseProgram(root: string, prompt: string, wanted?: string): string {
   const programs = listPrograms(root);
   if (programs.length === 0) {
     throw new ConfigError('There is no Anchor program in this folder yet. Describe one first, for example "Create a counter program".');
   }
-  if (wanted && programs.includes(wanted)) return wanted;
   const named = programs.filter((name) => new RegExp(`\\b${name}\\b`, "i").test(prompt));
   if (named.length === 1) return named[0];
+  if (wanted && programs.includes(wanted)) return wanted;
   if (programs.length === 1) return programs[0];
   throw new ConfigError(`This folder has more than one program: ${programs.join(", ")}. Say which one you mean.`);
 }

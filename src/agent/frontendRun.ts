@@ -18,6 +18,8 @@ import { frontendStage } from "./stages/frontend";
 export interface FrontendRunInput {
   root: string;
   prompt: string;
+  /** The program of the last run, when the text names none. */
+  programName?: string;
   client: LlmClient;
   network: AppNetwork;
   host: RunHost;
@@ -30,7 +32,7 @@ export async function createFrontend(input: FrontendRunInput): Promise<string[]>
   const { root, host, signal } = input;
   const now = (): number => Date.now();
   const client = new BudgetedClient(input.client, new BudgetTracker(input.budgets, { now, modelTimeOnly: true }), now);
-  const programName = chooseProgram(root, input.prompt);
+  const programName = chooseProgram(root, input.prompt, input.programName);
 
   host.emit({ type: "step", step: "files", status: "running", text: `Writing a web app for ${programName}` });
   const files = await frontendStage({ client, workspaceRoot: root, programName, network: input.network, userPrompt: input.prompt, signal });
