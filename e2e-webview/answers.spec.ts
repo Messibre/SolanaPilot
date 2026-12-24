@@ -89,6 +89,7 @@ test.describe("the end of a run", () => {
     await expect(result.getByText("Registry transaction")).toBeHidden();
     await result.getByRole("button", { name: "Copy address" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ID);
+    await expect(result.locator(".plate .address")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await result.locator(".plate .address").click();
     expect(await page.evaluate(() => getSelection()?.toString())).toBe(ID);
     await result.getByRole("button", { name: "Open in Solana Explorer" }).click();

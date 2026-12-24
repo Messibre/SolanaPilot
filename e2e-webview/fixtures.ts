@@ -135,6 +135,15 @@ interface WorkerFixtures {
   origin: string;
 }
 
+/** The styles that VS Code puts into every webview, as far as they touch the panel (webview/browser/pre/index.html). */
+const VSCODE_STYLES = `@layer vscode-default {
+  body { background-color: transparent; color: var(--vscode-editor-foreground); font-family: var(--vscode-font-family); margin: 0; padding: 0 20px; }
+  a { color: var(--vscode-textLink-foreground); }
+  input:focus, select:focus, textarea:focus { outline: 1px solid -webkit-focus-ring-color; outline-offset: -1px; }
+  code { color: var(--vscode-textPreformat-foreground, #8f8f8f); background-color: var(--vscode-textPreformat-background, #80808033); padding: 1px 3px; border-radius: 4px; }
+  pre code { background-color: transparent; padding: 0; }
+}`;
+
 const NONCE = "e2eNonceAbcdefghijklmnopqrstuvwx";
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
@@ -151,7 +160,11 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
             nonce: NONCE,
           });
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(html);
+          res.end(html.replace("</title>", `</title><link rel="stylesheet" href="${origin}/vscode.css">`));
+          return;
+        }
+        if (url.pathname === "/vscode.css") {
+          res.writeHead(200, { "Content-Type": "text/css" }).end(VSCODE_STYLES);
           return;
         }
         const file = path.join(ROOT, url.pathname);
