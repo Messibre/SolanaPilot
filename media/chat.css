@@ -89,12 +89,13 @@ details > summary { cursor: pointer; color: var(--muted); width: fit-content; mi
 summary:hover { color: var(--text); }
 
 /* The scrolling part */
-.feed { flex: 1; overflow-y: auto; padding: 16px 14px 20px; outline: none; scroll-padding-block: 12px 56px; }
+.feed { flex: 1; position: relative; overflow-y: auto; padding: 16px 14px 20px; outline: none; scroll-padding-block: 12px 56px; }
 .log { display: flex; flex-direction: column; gap: 16px; overflow-wrap: anywhere; }
 .setup, .welcome { max-width: 60ch; }
 .setup h2 { margin-bottom: 16px; }
 .welcome > p { margin-top: 4px; }
 .ready { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; color: var(--muted); }
+.no-wallet { margin-top: 16px; }
 .examples { margin-top: 8px; }
 .examples li { border-bottom: 1px solid var(--line); }
 .examples .link { width: 100%; padding: 6px 0; }

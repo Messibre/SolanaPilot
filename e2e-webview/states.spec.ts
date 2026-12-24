@@ -55,6 +55,7 @@ const STATES: Array<[string, (w: Webview) => Promise<unknown>]> = [
     await w.send({ type: "runEnded", outcome: "done" });
   }],
   ["19-ask-empty", (w) => w.page.getByText("Ask", { exact: true }).click()],
+  ["21-demo-no-wallet", (w) => w.send(settings({ provider: "mock", model: "demo", key: "not needed", noWallet: true }))],
 ];
 
 const VIEWS: Array<[ThemeName, number, string?]> = [

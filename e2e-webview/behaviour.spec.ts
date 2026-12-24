@@ -56,6 +56,26 @@ test.describe("first use", () => {
     await expect(page.getByRole("button", { name: PROVIDERS.openai.label })).toBeVisible();
   });
 
+  test("the demo says that it always builds the same program", async ({ webview }) => {
+    const { page } = webview;
+    await webview.send(settings({ provider: "mock", model: "demo", key: "not needed" }));
+    await expect(page.locator("#welcome")).toContainText("always builds the same small counter");
+    await expect(page.locator("#examples button")).toHaveCount(1);
+    await webview.send(settings());
+    await expect(page.locator("#welcome")).not.toContainText("same small counter");
+    await expect(page.locator("#examples button")).toHaveCount(3);
+  });
+
+  test("a missing wallet is mentioned before the first deploy, with the command", async ({ webview }) => {
+    const { page } = webview;
+    await webview.send(settings({ noWallet: true }));
+    await expect(page.getByRole("region", { name: "Wallet" })).toContainText("solana-keygen new");
+    await page.getByRole("region", { name: "Wallet" }).getByRole("button", { name: "Check again" }).click();
+    expect(await last(webview, "action")).toEqual({ type: "action", action: "checkTools" });
+    await webview.send(settings());
+    await expect(page.getByRole("region", { name: "Wallet" })).toBeHidden();
+  });
+
   test("a returning user sees no setup, also while the tools are checked", async ({ webview }) => {
     const { page } = webview;
     await webview.send(settings({ tools: undefined }));
@@ -229,4 +249,11 @@ test.describe("long output", () => {
     await expect(page.getByRole("heading", { name: "Write and run these tests?" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Show question" })).toBeHidden();
   });
+});
+
+test("only the conversation scrolls, never the page around it", async ({ webview }) => {
+  await webview.send(settings());
+  for (let i = 0; i < 3; i++) await play(webview, "start", "planned", "files", "written", "building", "buildFailed", "fixed", "built", "goodTests", "deploy", "deployed", "registered");
+  const extra = await webview.page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  expect(extra).toBe(0);
 });

@@ -15,7 +15,7 @@ it("does not overwrite a file that changed while the user looked at the preview"
   });
   const client = new ScriptedClient({ frontend: { files: [{ path: page, content: "// from the AI" }], needsHumanReview: false } });
   const run = createFrontend({
-    root, client, prompt: "web app", cluster: "devnet", budgets: { maxSteps: 5, maxTokens: 100_000, maxWallClockSec: 60 },
+    root, client, prompt: "web app", network: { cluster: "devnet", rpcUrl: "https://api.devnet.solana.com" }, budgets: { maxSteps: 5, maxTokens: 100_000, maxWallClockSec: 60 },
     host: {
       emit: () => undefined,
       approve: async () => {

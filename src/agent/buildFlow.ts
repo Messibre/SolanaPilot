@@ -4,6 +4,7 @@
  */
 
 import * as fs from "node:fs";
+import { isDemo } from "../ai/providers/demo";
 import { ConfigError, ToolCrashedError } from "../core/errors";
 import { declaredProgramId, programKeypairPath, readProgramId, withAnchorProgramId, withDeclaredProgramId } from "../project/programId";
 import { toChanges } from "../project/project";
@@ -39,7 +40,8 @@ export async function buildUntilItWorks(context: RunContext): Promise<void> {
     }
     const signature = build.signature ?? "unknown";
     seen.set(signature, (seen.get(signature) ?? 0) + 1);
-    if (!machine.canTransitionTo("FIX") || (seen.get(signature) ?? 0) >= 3) throw cannotBuild(context, build);
+    if (build.isDownloadProblem) throw cannotDownload(build);
+    if (isDemo(context.client) || !machine.canTransitionTo("FIX") || (seen.get(signature) ?? 0) >= 3) throw cannotBuild(context, build);
     context.goTo("FIX");
     await fixOnce(context, build, (seen.get(signature) ?? 0) > 1);
     context.goTo("BUILD");
@@ -60,7 +62,14 @@ function cannotBuild(context: RunContext, build: BuildStageResult): ToolCrashedE
   const where = first?.file ? ` (${first.file}:${first.line ?? "?"})` : "";
   const detail = first ? ` First error: ${first.message}${where}` : ` ${build.stderr.trim().slice(-400)}`;
   const tried = context.state.fixRounds > 0 ? ` after ${plural(context.state.fixRounds, "fix", "fixes")}` : "";
-  return new ToolCrashedError(redactString(`The program does not build${tried}.${detail}`));
+  const demo = isDemo(context.client) ? " The demo cannot fix code. Choose an AI for that." : "";
+  return new ToolCrashedError(redactString(`The program does not build${tried}.${detail}${demo}`));
+}
+
+/** The code is not the reason, so no fix of the code can help. */
+function cannotDownload(build: BuildStageResult): ToolCrashedError {
+  const detail = build.errors.map((error) => error.raw).join("\n").slice(0, 500);
+  return new ToolCrashedError(redactString(`The build could not download what it needs. Check your internet connection. ${detail}`));
 }
 
 async function fixOnce(context: RunContext, build: BuildStageResult, isRepeated: boolean): Promise<void> {

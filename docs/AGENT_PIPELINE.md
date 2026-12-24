@@ -42,6 +42,9 @@ Every step reads the program from disk, so tests and review see the fixed code.
 
 - **Change a program:** when the folder has a program that SolanaPilot wrote, a request changes it.
 - **Deploy Program** builds, checks and deploys what is in the folder. It works without an AI key and then says that the AI review is missing.
+- A build that fails because something could not be downloaded stops the run. The AI is not asked, because the code is not the reason.
+- **The demo** can only create its one program. Asked again, it goes on with the program in the folder. It refuses to change or fix code.
+- A network without the registry, such as your own local one, ends the run after the deploy and says so.
 - **Register Program** only registers a program that your wallet has deployed. If it is registered already, nothing is sent.
 - **Create Web App** writes a small React app into `app/`.
 

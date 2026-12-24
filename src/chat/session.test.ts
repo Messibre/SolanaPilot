@@ -26,7 +26,7 @@ function openSession(options: { world?: FakeWorld; client?: ScriptedClient; answ
     workspaceRoot: () => world.root,
     buildContext: () => ({ text: "<file>", blocked: [] }),
     services: () => world.services(),
-    cluster: () => "devnet",
+    network: () => ({ cluster: "devnet", rpcUrl: "https://api.devnet.solana.com" }),
     runCodeAccepted: () => accepted,
     acceptRunCode: async () => void (accepted = true),
     onSummary: vi.fn(),

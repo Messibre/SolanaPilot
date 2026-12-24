@@ -8,10 +8,11 @@ import { createFrontend } from "../agent/frontendRun";
 import type { ApprovalRequest, RunEvent, RunHost, RunServices, RunStep } from "../agent/host";
 import { runProgram } from "../agent/run";
 import { DeclinedError, type RunIntent, type RunOutcome, type RunSummary } from "../agent/runContext";
+import { isDemo } from "../ai/providers/demo";
 import type { LlmClient } from "../ai/types";
 import type { BudgetsConfig } from "../core/config";
 import { ConfigError, RunCancelledError } from "../core/errors";
-import type { Cluster } from "../deploy/types";
+import type { AppNetwork } from "../project/frontendTemplates";
 import { listPrograms, type FileChange } from "../project/project";
 import type { WorkspaceContext } from "../workspace/context";
 import { describeApproval, filesOf } from "./approvalView";
@@ -32,7 +33,8 @@ export interface SessionDeps {
   workspaceRoot(): string | undefined;
   buildContext(): WorkspaceContext;
   services(): RunServices;
-  cluster(): Cluster;
+  /** The network a web app talks to. */
+  network(): AppNetwork;
   /** The one-time answer to "Run AI-written code on this computer?". */
   runCodeAccepted(): boolean;
   acceptRunCode(): Promise<void>;
@@ -195,7 +197,7 @@ export class ChatSession {
       });
       this.lastSummary = summary;
       // The program exists now, so a second try has to change it instead of creating it again.
-      if (intent === "create" && summary.filesWritten.length > 0) this.repeat = () => this.start(message, "change");
+      if (intent === "create" && !isDemo(client) && summary.filesWritten.length > 0) this.repeat = () => this.start(message, "change");
       this.deps.onSummary(summary);
       this.deps.history.push({ role: "assistant", content: summary.text, mode: "agent" });
       this.deps.send(summary.failure ? errorMessage(summary.failure, summary) : resultMessage(summary));
@@ -212,14 +214,14 @@ export class ChatSession {
         root,
         prompt: message,
         client: await this.deps.getClient(),
-        cluster: this.deps.cluster(),
+        network: this.deps.network(),
         host: this.createHost(),
         budgets: this.deps.budgets(),
         signal,
       });
       const text = "The web app is in the folder app. Starting it opens a terminal and first downloads its npm packages.";
       this.deps.history.push({ role: "assistant", content: text, mode: "agent" });
-      this.deps.send({ type: "notice", text, actions: [{ action: "startApp", label: "Start the web app" }] });
+      this.deps.send({ type: "result", outcome: "done", text, items: [], more: [], actions: [{ action: "startApp", label: "Start the web app" }] });
       return "done";
     });
   }

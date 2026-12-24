@@ -19,6 +19,8 @@ export function actionsForError(error: SolanaPilotError): ActionButton[] {
   if (error instanceof AuthError) return [{ action: "setKey", label: "Change the key" }, { action: "testConnection", label: "Test the connection" }, TRY_AGAIN];
   if (error instanceof ToolNotFoundError) return [{ action: "installHelp", label: "How to install" }, { action: "checkTools", label: "Check again" }];
   if (/^Open a folder/.test(text)) return [{ action: "openFolder", label: "Open a folder" }];
+  if (/The demo cannot/.test(text)) return [{ action: "chooseAi", label: "Choose an AI" }, SHOW_LOG];
+  if (/solana airdrop/.test(text)) return [{ action: "deploy", label: "Deploy again" }];
   if (/test SOL|faucet/i.test(text)) return [{ action: "getSol", label: "Get test SOL" }, { action: "deploy", label: "Deploy again" }];
   if (/^The program does not build/.test(text)) return [{ action: "fixBuild", label: "Ask the AI to fix it" }, SHOW_LOG];
   if (error instanceof ConfigError && /setting|solanaPilot\./.test(text)) return [{ action: "openSettings", label: "Open settings" }, TRY_AGAIN];
@@ -83,7 +85,7 @@ function details(summary: RunSummary): LabelValue[] {
 /** The first action is the main button: the next step on the path. */
 function resultActions(summary: RunSummary): ActionButton[] {
   const actions: ActionButton[] = [];
-  if (summary.deployed && !summary.registered) actions.push({ action: "register", label: "Add to the registry" });
+  if (summary.deployed && !summary.registered && !summary.registryMissing) actions.push({ action: "register", label: "Add to the registry" });
   if (summary.outcome === "done" && !summary.deployed) actions.push({ action: "deploy", label: "Deploy" });
   if (summary.outcome === "done" && summary.programName) {
     actions.push({ action: "frontend", label: "Create a web app" }, { action: "change", label: "Change the program" });

@@ -35,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
         placeHolder: "A tip jar where only the owner can take out the money",
         ignoreFocusOut: true,
       });
-      if (idea?.trim()) await panel.start(idea.trim(), "create");
+      if (idea?.trim()) await panel.build(idea.trim());
     },
     deployToDevnet: () => panel.start("Deploy my program", "deploy"),
     registerProgram: () => panel.start("Register my program", "register"),
@@ -46,7 +46,9 @@ export function activate(context: vscode.ExtensionContext): void {
     testConnection: async () => panel.showKeyCheck(await testConnection(context.secrets)),
     checkTools: async () => {
       await panel.show();
-      await panel.refreshTools();
+      const bad = (await panel.refreshTools()).filter((tool) => !tool.ok);
+      const text = bad.length === 0 ? "All tools are installed." : `Needs attention: ${bad.map((tool) => `${tool.name} (${tool.text})`).join(", ")}`;
+      void (bad.length === 0 ? vscode.window.showInformationMessage(text) : vscode.window.showWarningMessage(text));
     },
     showLogs: () => channel.show(true),
     exportReceipt: () => exportReceipt(panel),

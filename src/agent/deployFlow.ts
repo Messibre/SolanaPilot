@@ -5,7 +5,7 @@
  */
 
 import * as fs from "node:fs";
-import { ConfigError, RunCancelledError, classify } from "../core/errors";
+import { ConfigError, RegistryMissingError, RunCancelledError, classify } from "../core/errors";
 import { descriptionSchema, REGISTRY_LIMITS } from "../core/validation";
 import { deployProgram, estimateDeploy, LAMPORTS_PER_SOL, requestAirdrop, type ProgramArtifact } from "../deploy/deployRunner";
 import type { Chain, DeployEstimate, DeployTarget } from "../deploy/types";
@@ -101,10 +101,12 @@ async function fundWallet(context: RunContext, chain: Chain, estimate: DeployEst
     current = await estimateDeploy(chain, target, artifact);
   }
   if (current.balanceLamports >= current.neededLamports) return current;
-  const where = target.cluster === "devnet" ? " Get free test SOL at https://faucet.solana.com" : " Ask the faucet of your local validator";
-  throw new ConfigError(
-    `Your wallet has ${formatSol(current.balanceLamports)}, and this deploy needs ${formatSol(current.neededLamports)}.${where} for the address ${target.walletAddress}, then deploy again.`,
-  );
+  const missing = `Your wallet has ${formatSol(current.balanceLamports)}, and this deploy needs ${formatSol(current.neededLamports)}.`;
+  if (target.cluster === "devnet") {
+    throw new ConfigError(`${missing} Get free test SOL at https://faucet.solana.com for the address ${target.walletAddress}, then deploy again.`);
+  }
+  const sol = Math.max(10, Math.ceil(current.neededLamports / LAMPORTS_PER_SOL));
+  throw new ConfigError(`${missing} Get more on your local network with this command, then deploy again: solana airdrop ${sol} ${target.walletAddress} --url ${target.rpcUrl}`);
 }
 
 /** The program is deployed at this point, so a problem here must not read as a failed deploy. */
@@ -116,6 +118,12 @@ async function registerAfterDeploy(context: RunContext, target: DeployTarget): P
     await registerProgram(context, target, openRegistry(target));
   } catch (err: unknown) {
     if (err instanceof RunCancelledError) throw err;
+    if (err instanceof RegistryMissingError) {
+      state.registryMissing = true;
+      state.note = "This network has no registry, so the program is not listed. That is normal on a local network.";
+      context.step("register", "skipped", "This network has no registry");
+      return;
+    }
     const reason = redactString(classify(err).userMessage);
     state.note = `It is not in the registry: ${reason} You can try again.`;
     context.step("register", "failed", reason);

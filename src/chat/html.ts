@@ -37,6 +37,7 @@ export function buildChatHtml(options: WebviewHtmlOptions): string {
       <h2 id="welcome-title">What do you want to build?</h2>
       <p id="welcome-text"></p>
       <ul id="examples" class="examples"></ul>
+      <section id="no-wallet" class="no-wallet" aria-label="Wallet" hidden></section>
       <section id="way" aria-labelledby="way-title">
         <h3 id="way-title">What happens then</h3>
         <ol class="run">

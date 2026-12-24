@@ -28,6 +28,11 @@ export function detectIntent(message: string, hasPrograms: boolean): ChatIntent 
   return "create";
 }
 
+/** For the command "Build a Program", which only asks for ideas: a new program, or a change to one. */
+export function ideaIntent(message: string, hasPrograms: boolean): "create" | "change" {
+  return hasPrograms && CHANGE_FIRST.test(message.toLowerCase().trim()) ? "change" : "create";
+}
+
 /** true when a message in Ask mode needs Build mode, because Ask never changes anything. */
 export function needsBuildMode(message: string): boolean {
   const text = message.toLowerCase().trim();

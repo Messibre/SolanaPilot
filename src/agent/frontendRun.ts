@@ -7,7 +7,7 @@
 import type { LlmClient } from "../ai/types";
 import type { BudgetsConfig } from "../core/config";
 import { RunCancelledError } from "../core/errors";
-import type { Cluster } from "../deploy/types";
+import type { AppNetwork } from "../project/frontendTemplates";
 import { BudgetTracker } from "./budget";
 import { BudgetedClient } from "./budgetedClient";
 import type { RunHost } from "./host";
@@ -19,7 +19,7 @@ export interface FrontendRunInput {
   root: string;
   prompt: string;
   client: LlmClient;
-  cluster: Cluster;
+  network: AppNetwork;
   host: RunHost;
   budgets: BudgetsConfig;
   signal?: AbortSignal;
@@ -33,7 +33,7 @@ export async function createFrontend(input: FrontendRunInput): Promise<string[]>
   const programName = chooseProgram(root, input.prompt);
 
   host.emit({ type: "step", step: "files", status: "running", text: `Writing a web app for ${programName}` });
-  const files = await frontendStage({ client, workspaceRoot: root, programName, cluster: input.cluster, userPrompt: input.prompt, signal });
+  const files = await frontendStage({ client, workspaceRoot: root, programName, network: input.network, userPrompt: input.prompt, signal });
   if (files.length > 0) {
     const approved = await host.approve({ kind: "write", files }, signal);
     if (signal?.aborted) throw new RunCancelledError();

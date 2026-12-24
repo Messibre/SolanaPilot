@@ -4,7 +4,8 @@
  */
 
 import { Keypair } from "@solana/web3.js";
-import { ConfigError, ToolCrashedError } from "../core/errors";
+import { isDemo } from "../ai/providers/demo";
+import { ConfigError, DomainRefusalError, ToolCrashedError } from "../core/errors";
 import { readProgramId, writeProgramKeypair } from "../project/programId";
 import { formatSources, listPrograms, prepareProgramFiles, readProgramDescription, readProgramSources, type FileChange } from "../project/project";
 import { readWorkspaceFile, safeWriteFiles } from "../security/safeWrite";
@@ -35,6 +36,9 @@ export async function openExistingProgram(context: RunContext): Promise<void> {
 
 export async function planAndWrite(context: RunContext): Promise<void> {
   const { root, client, signal, state, prompt } = context;
+  if (context.intent === "change" && isDemo(client)) {
+    throw new DomainRefusalError("The demo cannot change a program. It has no AI and always builds the same counter. Choose an AI and add a key to change your program.");
+  }
   const existingName = context.intent === "change" ? chooseProgram(root, prompt, context.programName) : undefined;
   const sources = existingName ? formatSources(readProgramSources(root, existingName)) : undefined;
 
@@ -42,6 +46,7 @@ export async function planAndWrite(context: RunContext): Promise<void> {
   const plan = await planStage({
     client,
     userPrompt: prompt,
+    taken: isDemo(client) ? [] : listPrograms(root),
     existing: existingName && sources ? { programName: existingName, sources } : undefined,
     signal,
   });
@@ -49,7 +54,7 @@ export async function planAndWrite(context: RunContext): Promise<void> {
   state.programName = plan.programName;
   state.description = plan.description;
   context.host.emit({ type: "plan", plan });
-  context.step("plan", "done", plan.programName);
+  context.step("plan", "done", isDemo(client) ? `${plan.programName}, the demo's fixed example` : plan.programName);
 
   context.goTo("GENERATE");
   context.step("files", "running", "Writing the code");
@@ -71,7 +76,7 @@ export async function planAndWrite(context: RunContext): Promise<void> {
   await writeAfterApproval(context, files, "write");
   if (keypair) writeProgramKeypair(root, plan.programName, keypair);
   state.programId = programId;
-  context.step("files", "done", `${files.length} ${files.length === 1 ? "file" : "files"} written`);
+  context.step("files", "done", files.length === 0 ? "No file had to change" : `${files.length} ${files.length === 1 ? "file" : "files"} written`);
   context.goTo("BUILD");
 }
 
@@ -79,7 +84,8 @@ function checkPlannedName(context: RunContext, plan: PlanOutput, existingName?: 
   if (existingName && plan.programName !== existingName) {
     throw new ConfigError(`The AI renamed the program to "${plan.programName}". A change must keep the name "${existingName}". Try again.`);
   }
-  if (!existingName && listPrograms(context.root).includes(plan.programName)) {
+  // The demo always builds the same program, so building it again goes on with the one in the folder.
+  if (!existingName && !isDemo(context.client) && listPrograms(context.root).includes(plan.programName)) {
     throw new ConfigError(
       `A program named "${plan.programName}" already exists in this folder. Ask to change it, or ask for a new program with another name.`,
     );

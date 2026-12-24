@@ -97,7 +97,7 @@ function toolStep(settings, isTurn) {
   if (!settings.tools) return row(title, "running", "Checking what is installed");
   const missing = settings.tools.filter((tool) => !tool.ok);
   if (missing.length === 0) return row(title, "done", `All ${settings.tools.length} are installed.`);
-  const text = missing.length === 1 ? "1 is missing." : `${missing.length} are missing.`;
+  const text = missing.length === 1 ? "1 needs your attention." : `${missing.length} need your attention.`;
   if (!isTurn) return row(title, "todo", text);
   return row(
     title,
@@ -121,6 +121,19 @@ function folderStep(settings, isTurn) {
   return row(title, "waiting", "", box("div", "step-body", el("p", "", "Your program is written there. An empty folder is best."), box("div", "answers", open)));
 }
 
+/** Building and testing work without a wallet, so this is a hint and not a setup step. */
+function renderWallet(settings) {
+  const section = byId("no-wallet");
+  section.hidden = !settings.noWallet;
+  if (section.hidden || section.childElementCount > 0) return;
+  const command = "solana-keygen new";
+  section.append(
+    el("p", "", "You have no Solana wallet yet. You need one to deploy. Create it in a terminal:"),
+    box("div", "command", el("code", "", command), copyButton("Copy", command)),
+    button("Check again", "link", () => action("checkTools")),
+  );
+}
+
 const hasAi = (settings) => settings.providerChosen && settings.key !== "missing" && !settings.keyProblem && !isChoosing;
 const hasTools = (settings) => settings.tools?.every((tool) => tool.ok) === true;
 
@@ -137,6 +150,7 @@ export function renderSetup(settings) {
   byId("setup-steps").replaceChildren(...steps);
   byId("setup-title").textContent = settings.hasFolder ? "Set up in three steps" : "Set up in four steps";
   section.hidden = ready;
+  renderWallet(settings);
   byId("welcome").hidden = !ready || byId("log").childElementCount > 0;
   if (ready && wasOpen) {
     byId("ready").hidden = false;
@@ -167,6 +181,7 @@ export function readSettings(message) {
     tools: tools?.map((tool) => ({ ok: tool.ok === true, name: str(tool.name, 60), text: str(tool.text, 400), help: str(tool.help, 200), command: str(tool.command, 200) })),
     toolNote: str(message.toolNote, 400),
     hasFolder: message.hasFolder === true,
+    noWallet: message.noWallet === true,
     running: message.running === true,
   };
 }

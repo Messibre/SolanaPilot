@@ -207,6 +207,9 @@ const ANSWERS: Partial<Record<LlmPurpose, unknown>> = {
 
 export const DEMO_PROGRAM_NAME = NAME;
 
+/** The demo can only create its one program: it cannot change or repair code. */
+export const isDemo = (client: Pick<LlmClient, "id">): boolean => client.id === "mock";
+
 export class DemoClient implements LlmClient {
   public readonly id = "mock" as const;
 

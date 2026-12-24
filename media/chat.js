@@ -13,6 +13,7 @@ const EXAMPLES = {
   agent: ["A counter that only I can increase", "A tip jar where only the owner can take out the money", "A vote with two options where each wallet votes once"],
   ask: ["What is a program on Solana?", "What is a PDA, and when do I need one?", "What does it cost to deploy a program?"],
 };
+const DEMO_EXAMPLES = ["A counter that only I can increase"];
 const PLACEHOLDER = { agent: "Describe a program", ask: "Ask about Solana or your code" };
 const ENDINGS = { done: "Finished.", cancelled: "Stopped.", failed: "It did not work.", budget_exhausted: "The limit for this run is reached." };
 
@@ -22,6 +23,7 @@ let isRunning = false;
 let isCheckingTools = false;
 let lastMessage = "";
 
+const isDemo = () => settings?.provider === "mock";
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 
 function addUserMessage(text) {
@@ -64,15 +66,19 @@ function fillInput(text) {
   input.setSelectionRange(text.length, text.length);
 }
 
+const WELCOME = {
+  ask: "Ask about Solana or the files in your folder. Ask never changes anything.",
+  agent: "Say it in your own words, or start with an example:",
+  demo: "The demo has no AI. It always builds the same small counter, whatever you write. Choose an AI below to build your own idea.",
+};
+
 function showMode() {
   const chosen = mode();
   showHint();
   byId("welcome-title").textContent = chosen === "ask" ? "What do you want to know?" : "What do you want to build?";
-  byId("welcome-text").textContent = chosen === "ask"
-    ? "Ask about Solana or the files in your folder. Ask never changes anything."
-    : "Say it in your own words, or start with an example:";
+  byId("welcome-text").textContent = WELCOME[chosen === "agent" && isDemo() ? "demo" : chosen];
   byId("way").hidden = chosen === "ask";
-  byId("examples").replaceChildren(...EXAMPLES[chosen].map((example) => box("li", "", button(example, "link", () => fillInput(example)))));
+  byId("examples").replaceChildren(...(chosen === "agent" && isDemo() ? DEMO_EXAMPLES : EXAMPLES[chosen]).map((example) => box("li", "", button(example, "link", () => fillInput(example)))));
 }
 
 function setMode(value) {
@@ -94,7 +100,9 @@ function fillSelect(select, values, selected) {
 function applySettings(message) {
   const next = readSettings(message);
   if (!next) return;
+  const isOtherAi = settings?.provider !== next.provider;
   settings = next;
+  if (isOtherAi) showMode();
   const { providers, provider, model } = settings;
   const current = providers.find((item) => item.id === provider);
   const models = current.models.includes(model) ? current.models : [model, ...current.models];
@@ -108,7 +116,7 @@ function applySettings(message) {
   if (settings.tools && isCheckingTools) {
     isCheckingTools = false;
     const missing = settings.tools.filter((tool) => !tool.ok).map((tool) => tool.name);
-    const text = missing.length === 0 ? "All tools are installed." : `Missing: ${missing.join(", ")}.`;
+    const text = missing.length === 0 ? "All tools are installed." : `Needs your attention: ${missing.join(", ")}.`;
     showDone(text);
     announce(text);
   }

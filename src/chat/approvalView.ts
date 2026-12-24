@@ -9,7 +9,7 @@ import type { ApprovalView, LabelValue } from "./protocol";
 type Content = Omit<ApprovalView, "type" | "id" | "kind" | "files" | "details" | "problems"> &
   Partial<Pick<ApprovalView, "details" | "problems">>;
 
-const TEST_WORDS = { passed: "Passed", failed: "Failed", "not run": "Not run" } as const;
+const TEST_WORDS = { passed: "Passed", failed: "Failed", "not run": "Not run in this run" } as const;
 
 /** Money first, then who pays and what is sent. */
 function deployDetails(request: Extract<ApprovalRequest, { kind: "deploy" }>): LabelValue[] {

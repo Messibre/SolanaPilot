@@ -11,6 +11,11 @@ export const ANCHOR_TS_PACKAGE = "@anchor-lang/core";
 /** Agave (Solana CLI) release Anchor 1.2.x is tested with. */
 export const SOLANA_CLI_VERSION = "4.1.2";
 
+/** The oldest versions that are accepted. The README lists the same ones. Anchor 1.2.2 itself asks for Rust 1.89. */
+export const MIN_RUST = "1.89";
+export const MIN_SOLANA_CLI = "4.1";
+export const MIN_NODE = "22";
+
 /** Rules every generated Anchor workspace must follow. Embedded in generation and fix prompts. */
 export const ANCHOR_TOOLCHAIN_RULES = `TOOLCHAIN (Anchor ${ANCHOR_VERSION}, SBPF v3 — devnet rejects older builds):
 - Cargo.toml: anchor-lang = "${ANCHOR_VERSION}" (and anchor-spl = "${ANCHOR_VERSION}" only if SPL is used). Do NOT add a solana-program dependency.

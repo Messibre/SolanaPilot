@@ -11,10 +11,11 @@ import type { LlmClient } from "../ai/types";
 import type { Logger } from "../core/logger";
 import type { ProviderId } from "../core/validation";
 import { createChain } from "../deploy/chain";
-import { resolveDeployTarget } from "../deploy/target";
+import { hasWallet, publicRpcUrl, resolveDeployTarget } from "../deploy/target";
 import { runProcess } from "../exec/processRunner";
 import { checkTools, type ToolCheck } from "../exec/toolCheck";
 import type { ProcessRunner } from "../exec/types";
+import { listPrograms } from "../project/project";
 import { RegistryClient } from "../registry/client";
 import { showDiff } from "../vscodeAdapters/diffView";
 import type { KeyCheck } from "../vscodeAdapters/keyCommands";
@@ -23,6 +24,7 @@ import { createGateway, readConfig, readDeploySettings, saveProvider, settings }
 import { buildWorkspaceContext } from "../workspace/context";
 import { HistoryStore } from "./history";
 import { buildChatHtml, STYLES } from "./html";
+import { ideaIntent } from "./intent";
 import { openLink, runPanelAction } from "./panelActions";
 import {
   safeParseIncomingWebviewMessage,
@@ -60,6 +62,7 @@ export class ChatPanel implements vscode.WebviewViewProvider {
   private tools: ToolCheck[] | undefined;
   private keyCheck: KeyCheck | undefined;
   private isReady = false;
+  private noWallet = false;
   private queue: WebviewOutgoingMessage[] = [];
 
   constructor(
@@ -118,6 +121,12 @@ export class ChatPanel implements vscode.WebviewViewProvider {
     return this.session.start(text, intent);
   }
 
+  /** The command "Build a Program". */
+  public build(idea: string): Promise<void> {
+    const root = workspaceRoot();
+    return this.start(idea, ideaIntent(idea, root !== undefined && listPrograms(root).length > 0));
+  }
+
   private sessionDeps(): SessionDeps {
     const { secrets, globalState } = this.context;
     const gateway = () => createGateway(secrets, (text) => this.send({ type: "notice", text }));
@@ -141,7 +150,10 @@ export class ChatPanel implements vscode.WebviewViewProvider {
         resolveTarget: (signal) =>
           resolveDeployTarget({ settings: readDeploySettings(), runner: this.runner, createChain, cwd: workspaceRoot() ?? "", signal }),
       }),
-      cluster: () => readDeploySettings().cluster,
+      network: () => {
+        const deploy = readDeploySettings();
+        return { cluster: deploy.cluster, rpcUrl: publicRpcUrl(deploy) };
+      },
       runCodeAccepted: () => globalState.get<boolean>(RUN_CODE_KEY) === true,
       acceptRunCode: async () => globalState.update(RUN_CODE_KEY, true),
       onSummary: (summary) => {
@@ -227,11 +239,16 @@ export class ChatPanel implements vscode.WebviewViewProvider {
     this.send({ type: "insertCode" });
   }
 
-  public async refreshTools(): Promise<void> {
+  public async refreshTools(): Promise<ToolCheck[]> {
     this.tools = undefined;
     await this.sendSettings();
-    this.tools = await checkTools(this.runner, workspaceRoot() ?? this.context.extensionPath);
+    const cwd = workspaceRoot() ?? this.context.extensionPath;
+    const tools = await checkTools(this.runner, cwd);
+    // Without the Solana CLI nobody can know, and the list of tools already says what is missing.
+    this.noWallet = !(await hasWallet(readDeploySettings(), this.runner, cwd).catch(() => true));
+    this.tools = tools;
     await this.sendSettings();
+    return tools;
   }
 
   /** The result of a check that the user started, from the panel or from a command. */
@@ -261,6 +278,7 @@ export class ChatPanel implements vscode.WebviewViewProvider {
         tools: this.tools?.map(withHelp),
         toolNote: toolNote(process.platform),
         hasFolder: workspaceRoot() !== undefined,
+        noWallet: this.noWallet,
         running: this.session.isRunning,
       });
     } catch (err: unknown) {

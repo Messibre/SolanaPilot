@@ -54,6 +54,14 @@ describe("which network", () => {
     expect(error).toBeInstanceOf(ProviderError);
     expect(String(error)).not.toContain("topsecret123");
   });
+
+  it.each([
+    ["http://127.0.0.1:8899", /solana-test-validator/],
+    ["https://api.devnet.solana.com", /internet connection.*later/],
+  ])("says what to do when %s does not answer", async (url, advice) => {
+    const failing = (async () => Promise.reject(new Error("fetch failed"))) as unknown as typeof fetch;
+    await expect(createChain(url, failing).genesisHash()).rejects.toMatchObject({ userMessage: expect.stringMatching(advice) });
+  });
 });
 
 describe("before a deploy", () => {

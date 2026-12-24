@@ -14,7 +14,7 @@ export interface PanelActionContext {
   /** The program the last run deployed. */
   deployedProgram(): string | undefined;
   start: ChatSession["start"];
-  refreshTools(): Promise<void>;
+  refreshTools(): Promise<unknown>;
 }
 
 const command = (id: string, ...args: unknown[]): Thenable<unknown> => vscode.commands.executeCommand(id, ...args);
@@ -26,9 +26,13 @@ export async function openLink(url: string): Promise<void> {
 export async function runPanelAction(action: PanelAction, context: PanelActionContext): Promise<void> {
   switch (action) {
     case "checkTools":
-      return context.refreshTools();
+      await context.refreshTools();
+      return;
     case "setKey":
       await command("solanaPilot.setApiKey", context.provider());
+      return;
+    case "chooseAi":
+      await command("solanaPilot.selectProviderAndModel");
       return;
     case "getKey": {
       const { keyUrl } = PROVIDERS[context.provider()];

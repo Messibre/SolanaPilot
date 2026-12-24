@@ -49,6 +49,8 @@ export interface PlanStageInput {
   userPrompt: string;
   /** Set when the user changes an existing program. */
   existing?: { programName: string; sources: string };
+  /** Names of the programs in the folder, which a new program cannot use. */
+  taken?: readonly string[];
   skillLoader?: SkillLoader;
   maxRepairs?: number;
   signal?: AbortSignal;
@@ -61,6 +63,10 @@ This changes the EXISTING program "${existing.programName}". Keep its name, its 
 CURRENT SOURCE:
 ${existing.sources}
 `;
+}
+
+function takenNames({ existing, taken = [] }: PlanStageInput): string {
+  return existing || taken.length === 0 ? "" : ` These names are taken, choose another one: ${taken.join(", ")}.`;
 }
 
 export async function planStage(input: PlanStageInput): Promise<PlanOutput> {
@@ -83,7 +89,7 @@ Respond with a JSON object that adheres strictly to this schema:
 }
 
 Constraints:
-1. programName: snake_case, starts with a letter, 3 to 50 characters.
+1. programName: snake_case, starts with a letter, 3 to 50 characters.${takenNames(input)}
 2. description: at most 200 bytes. It is stored on-chain.
 3. If something is ambiguous, risky or holds other people's money without clear rules, set needsHumanReview to true and say why in "uncertainty".`;
 

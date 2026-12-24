@@ -5,7 +5,6 @@
  */
 
 import { ANCHOR_TS_PACKAGE, ANCHOR_VERSION } from "../core/toolchain";
-import { DEFAULT_RPC_URL } from "../deploy/target";
 import type { Cluster } from "../deploy/types";
 import type { FileToWrite } from "../security/safeWrite";
 
@@ -125,7 +124,13 @@ export const FRONTEND_FIXED_FILES = [
   "src/polyfills.ts", "src/main.tsx", "src/program.ts", "src/config.ts", "src/idl.json",
 ] as const;
 
-export function frontendFixedFiles(idl: string, cluster: Cluster): FileToWrite[] {
+/** The network the web app talks to. */
+export interface AppNetwork {
+  cluster: Cluster;
+  rpcUrl: string;
+}
+
+export function frontendFixedFiles(idl: string, { cluster, rpcUrl }: AppNetwork): FileToWrite[] {
   const content: Record<(typeof FRONTEND_FIXED_FILES)[number], string> = {
     "package.json": `${JSON.stringify(PACKAGE_JSON, null, 2)}\n`,
     "vite.config.ts": VITE_CONFIG,
@@ -134,7 +139,7 @@ export function frontendFixedFiles(idl: string, cluster: Cluster): FileToWrite[]
     "src/polyfills.ts": POLYFILLS,
     "src/main.tsx": MAIN,
     "src/program.ts": PROGRAM,
-    "src/config.ts": `/** ${cluster === "devnet" ? "Solana devnet, the test network" : "The validator on your computer"}. Your wallet must use the same network. */\nexport const CLUSTER = "${cluster}";\nexport const RPC_URL = "${DEFAULT_RPC_URL[cluster]}";\n`,
+    "src/config.ts": `/** ${cluster === "devnet" ? "Solana devnet, the test network" : "The validator on your computer"}. Your wallet must use the same network. */\nexport const CLUSTER = "${cluster}";\nexport const RPC_URL = ${JSON.stringify(rpcUrl)};\n`,
     "src/idl.json": idl,
   };
   return FRONTEND_FIXED_FILES.map((file) => ({ path: `app/${file}`, content: content[file] }));

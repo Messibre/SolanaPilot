@@ -60,6 +60,7 @@ export async function runProgram(input: RunInput): Promise<RunSummary> {
     deployed: state.deployed,
     deployStarted: state.deployStarted,
     registered: state.registered,
+    registryMissing: state.registryMissing,
     usage: tracker.getUsage(),
     durationMs: now() - startedAt,
   };

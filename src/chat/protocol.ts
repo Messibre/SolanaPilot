@@ -23,7 +23,7 @@ const id = z.string().min(1).max(100);
 export const PanelActionSchema = z.enum([
   "setKey", "getKey", "testConnection", "checkTools", "installHelp", "openFolder", "openSettings",
   "showLogs", "exportReceipt", "deploy", "register", "frontend", "startApp", "openExplorer", "getSol",
-  "retry", "fixBuild",
+  "retry", "fixBuild", "chooseAi",
 ]);
 export type PanelAction = z.infer<typeof PanelActionSchema>;
 
@@ -68,6 +68,8 @@ export interface PanelSettings {
   /** What to know about installing tools on this system. */
   toolNote?: string;
   hasFolder: boolean;
+  /** true when the wallet file does not exist. undefined = found, or not known yet. */
+  noWallet?: boolean;
   running: boolean;
 }
 

@@ -46,6 +46,8 @@ export interface RunSummary {
   deployStarted?: boolean;
   /** Without a signature the program was in the registry before this run. */
   registered?: { signature?: string; entryAddress: string };
+  /** true when the network has no registry, so nothing can be registered there. */
+  registryMissing?: boolean;
   usage: BudgetUsage;
   durationMs: number;
 }
@@ -63,6 +65,7 @@ export interface RunState {
   deployed?: RunSummary["deployed"];
   deployStarted?: boolean;
   registered?: RunSummary["registered"];
+  registryMissing?: boolean;
   /** Extra sentence for the end of the summary, such as why nothing was deployed. */
   note?: string;
 }
