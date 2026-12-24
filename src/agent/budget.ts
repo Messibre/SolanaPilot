@@ -16,6 +16,8 @@ export interface BudgetLimits {
 
 export interface BudgetOptions {
   now?: () => number;
+  /** Count only the time reported with recordModelTime, so a build or a user who reads costs nothing. */
+  modelTimeOnly?: boolean;
 }
 
 export interface BudgetRemaining {
@@ -41,6 +43,9 @@ export class BudgetTracker {
   private readonly now: () => number;
   private readonly startTime: number;
 
+  private readonly modelTimeOnly: boolean;
+  private modelTimeMs = 0;
+
   private usedSteps = 0;
   private usedTokens = 0;
   private callTimestamps: number[] = [];
@@ -53,6 +58,15 @@ export class BudgetTracker {
 
     this.now = options?.now ?? (() => Date.now());
     this.startTime = this.now();
+    this.modelTimeOnly = options?.modelTimeOnly ?? false;
+  }
+
+  public recordModelTime(ms: number): void {
+    this.modelTimeMs += Math.max(0, ms);
+  }
+
+  private elapsedSec(): number {
+    return (this.modelTimeOnly ? this.modelTimeMs : this.now() - this.startTime) / 1000;
   }
 
   public recordStep(count = 1): void {
@@ -107,7 +121,7 @@ export class BudgetTracker {
   }
 
   public checkWallClock(): void {
-    const elapsedSec = (this.now() - this.startTime) / 1000;
+    const elapsedSec = this.elapsedSec();
     if (elapsedSec > this.maxWallClockSec) {
       throw new BudgetExhaustedError(
         `Wall-clock budget exhausted: elapsed ${Math.round(elapsedSec)}s exceeds ${this.maxWallClockSec}s limit`
@@ -132,7 +146,7 @@ export class BudgetTracker {
   }
 
   public remaining(): BudgetRemaining {
-    const elapsedSec = (this.now() - this.startTime) / 1000;
+    const elapsedSec = this.elapsedSec();
     const remainingWallClockSec = Math.max(0, Math.round(this.maxWallClockSec - elapsedSec));
 
     let remainingCalls: number | undefined;
@@ -151,7 +165,7 @@ export class BudgetTracker {
   }
 
   public getUsage(): BudgetUsage {
-    const elapsedSec = (this.now() - this.startTime) / 1000;
+    const elapsedSec = this.elapsedSec();
     const oneHourAgo = this.now() - 3600 * 1000;
     const recentCalls = this.callTimestamps.filter((t) => t > oneHourAgo).length;
 

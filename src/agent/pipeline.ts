@@ -92,12 +92,14 @@ const BASE_FORWARD_TRANSITIONS: Record<PipelineStage, readonly PipelineStage[]> 
   GENERATE: ["VALIDATE"],
   VALIDATE: ["WRITE"],
   WRITE: ["BUILD"],
-  BUILD: ["TEST", "FIX"],
+  /** A deploy-only run of an existing program goes straight to the review. */
+  BUILD: ["TEST", "REVIEW", "FIX"],
   FIX: ["BUILD"],
   TEST: ["REVIEW"],
   REVIEW: ["AWAIT_DEPLOY_CONFIRM"],
   AWAIT_DEPLOY_CONFIRM: ["DEPLOY", "DONE"],
-  DEPLOY: ["REGISTER"],
+  /** DONE: the user chose not to register, or registering is not possible. */
+  DEPLOY: ["REGISTER", "DONE"],
   REGISTER: ["DONE"],
   DONE: [],
   FAILED: [],

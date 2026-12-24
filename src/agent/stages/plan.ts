@@ -1,13 +1,12 @@
 /**
- * PLAN Stage: Produces a structured Solana program architecture plan.
- * Strictly adheres to Agent.md §6, §8, and §10.
+ * PLAN: turns the user's idea into a short structured plan.
  * Boundary constraint: Zero vscode imports allowed.
  */
 
 import { z } from "zod";
-import { programNameSchema } from "../../core/validation";
-import type { LlmClient } from "../../ai/types";
 import { generateStructured } from "../../ai/structured";
+import type { LlmClient } from "../../ai/types";
+import { descriptionSchema, programNameSchema } from "../../core/validation";
 import { SkillLoader } from "../skills/loader";
 
 export const PlanAccountSchema = z.object({
@@ -22,19 +21,12 @@ export const PlanInstructionSchema = z.object({
   name: z.string().min(1, "Instruction name cannot be empty").max(64, "Instruction name exceeds 64 chars"),
   description: z.string().max(500, "Instruction description exceeds 500 chars").optional(),
   accounts: z.array(z.string().max(64)).optional(),
-  args: z
-    .array(
-      z.object({
-        name: z.string().min(1).max(64),
-        type: z.string().min(1).max(64),
-      })
-    )
-    .optional(),
+  args: z.array(z.object({ name: z.string().min(1).max(64), type: z.string().min(1).max(64) })).optional(),
 });
 
 export const PlanOutputSchema = z.object({
   programName: programNameSchema,
-  description: z.string().min(1, "Description cannot be empty").max(2000, "Description exceeds 2000 chars"),
+  description: descriptionSchema,
   accounts: z
     .array(z.union([z.string().min(1).max(100), PlanAccountSchema]))
     .min(1, "Plan must define at least one account")
@@ -55,58 +47,51 @@ export type PlanOutput = z.infer<typeof PlanOutputSchema>;
 export interface PlanStageInput {
   client: LlmClient;
   userPrompt: string;
-  programName?: string;
+  /** Set when the user changes an existing program. */
+  existing?: { programName: string; sources: string };
   skillLoader?: SkillLoader;
   maxRepairs?: number;
   signal?: AbortSignal;
 }
 
-/**
- * Executes the PLAN stage, generating a structured architecture plan.
- */
+function existingSection(existing: PlanStageInput["existing"]): string {
+  if (!existing) return "";
+  return `
+This changes the EXISTING program "${existing.programName}". Keep its name, its accounts and its other instructions.
+CURRENT SOURCE:
+${existing.sources}
+`;
+}
+
 export async function planStage(input: PlanStageInput): Promise<PlanOutput> {
-  const skillLoader = input.skillLoader ?? new SkillLoader();
-  const progressive = skillLoader.buildProgressivePrompt({
+  const { fullPrompt } = (input.skillLoader ?? new SkillLoader()).buildProgressivePrompt({
     userPrompt: input.userPrompt,
     stage: "PLAN",
   });
-
-  const promptContent = `Generate a structured architecture and implementation plan for the following Solana program request:
+  const content = `Plan the following Solana program with Anchor.
 REQUEST: ${input.userPrompt}
-${input.programName ? `REQUESTED PROGRAM NAME (snake_case): ${input.programName}\n` : ""}
-
-Respond with a JSON object that adheres strictly to the required schema:
+${existingSection(input.existing)}
+Respond with a JSON object that adheres strictly to this schema:
 {
-  "programName": "snake_case_name",
-  "description": "one or two sentence summary",
-  "accounts": [
-    { "name": "AccountName", "description": "purpose", "isMut": true, "isSigner": false }
-  ],
-  "instructions": [
-    { "name": "instruction_name", "description": "purpose" }
-  ],
-  "risks": [
-    "Identified security or implementation risk"
-  ],
+  "programName": "${input.existing?.programName ?? "snake_case_name"}",
+  "description": "one short sentence for people who do not know Solana",
+  "accounts": [{ "name": "AccountName", "description": "purpose", "isMut": true, "isSigner": false }],
+  "instructions": [{ "name": "instruction_name", "description": "purpose" }],
+  "risks": ["a security or design risk"],
   "needsHumanReview": false,
-  "uncertainty": "optional notes if anything was ambiguous"
+  "uncertainty": "optional: what was unclear in the request"
 }
 
 Constraints:
-1. Program name MUST be valid snake_case, between 3 and 32 characters.
-2. Define accounts, PDAs, signers, and instructions needed for Anchor.
-3. If anything is ambiguous, high-risk, or touches custody without clear rules, set needsHumanReview to true.`;
+1. programName: snake_case, starts with a letter, 3 to 32 characters.
+2. description: at most 200 bytes. It is stored on-chain.
+3. If something is ambiguous, risky or holds other people's money without clear rules, set needsHumanReview to true and say why in "uncertainty".`;
 
   const result = await generateStructured(
     input.client,
     PlanOutputSchema,
-    {
-      messages: [{ role: "user", content: promptContent }],
-      system: progressive.fullPrompt,
-      signal: input.signal,
-    },
-    { maxRepairs: input.maxRepairs ?? 1 }
+    { purpose: "plan", messages: [{ role: "user", content }], system: fullPrompt, signal: input.signal },
+    { maxRepairs: input.maxRepairs ?? 1 },
   );
-
   return result.data;
 }

@@ -7,27 +7,21 @@
 import type { Skill } from "./types";
 import { ANCHOR_TS_PACKAGE, ANCHOR_VERSION } from "../../core/toolchain";
 
-export const FRONTEND_PROMPT = `
-You are an expert Solana frontend developer.
-Generate a complete Vite + React + TypeScript frontend for an Anchor program.
-Use this fixed stack only: Vite, React 18, TypeScript, wallet-adapter, Anchor client.
-Do not ask the user to choose a frontend framework or stack.
-Do not ask the user follow-up questions.
-Do not provide a plan, explanation, or summary.
-Do not mention alternative frameworks.
-Reference: https://solana.com/developers and https://superteam.fun/build/developer-tools
+export const FRONTEND_PROMPT = `Write the React part of a web app for an Anchor program.
 
-REQUIRED PACKAGES (use EXACT PINNED VERSIONS in package.json):
-- ${ANCHOR_TS_PACKAGE}@${ANCHOR_VERSION}: Anchor TypeScript client for RPC calls (formerly @coral-xyz/anchor)
-- @solana/web3.js@1.91.0: Core Solana web3 SDK
-- @solana/wallet-adapter-react@0.15.35: Wallet connection framework
-- @solana/wallet-adapter-phantom@0.9.24: Phantom wallet support
-- react@18.2.0, react-dom@18.2.0: UI framework
-- typescript@5.3.3: Type safety
-- vite@5.0.0: Fast build tool
-- tailwind-css@3.3.6: Styling (optional, use only if needed)
+SolanaPilot already created everything around it, so do not send these files:
+- app/package.json (React 18, TypeScript, Vite, ${ANCHOR_TS_PACKAGE} ${ANCHOR_VERSION}, @solana/web3.js, @solana/wallet-adapter-react, @solana/wallet-adapter-react-ui). No other packages are installed.
+- app/src/main.tsx: renders <App /> inside the wallet and connection providers.
+- app/src/program.ts: exports useProgram(), which returns the Anchor Program, or undefined until a wallet is connected.
+- app/src/config.ts: exports CLUSTER and RPC_URL.
+- app/src/idl.json: the program's IDL.
 
-IMPORTANT: Use exact versions (not ^, not ~) to prevent supply-chain drift and compatibility issues.
+Your files:
+- app/src/App.tsx with a default export. More components and one CSS file in app/src are fine.
+- Show the wallet button (WalletMultiButton from @solana/wallet-adapter-react-ui) and which network is used.
+- One clear form or button for each instruction, with its result or its error in simple words.
+- Labels for all inputs, visible keyboard focus, and a layout that works on a phone.
+- Never ask for a private key or seed phrase, never use dangerouslySetInnerHTML, and load nothing from other websites.
 `;
 
 export const frontendWalletSkill: Skill = {
