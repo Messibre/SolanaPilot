@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - Safety (2026-12-24)
+
+What changed, and why, for people who use or run SolanaPilot. Proof and limits: `docs/SECURITY.md`.
+
+### Security, extension
+- Deploys can only reach devnet or a local validator. The network must prove it with its genesis hash, and network and
+  wallet are passed to every command. Before, `cluster = "mainnet"` in `Anchor.toml` was used for the deploy.
+- Each AI provider gets only its own saved key. Before, the Gemini key from the environment was sent to any provider.
+- Falling back to another provider is off until you choose it.
+- One write function for all files. Links that lead out of the folder and files that run code are refused.
+- Every write and fix is shown before it happens, and SolanaPilot asks before it first runs AI-written code.
+  The extension does not run in Restricted Mode.
+- Only known commands with known arguments run, without your API keys in their environment. Stopping a run also stops the programs it started.
+- Serious review findings and failed tests stop the deploy until you decide.
+
+### Security, web explorer
+- GitHub is linked only while the person who started it is signed in.
+- Wallet signatures count for one purpose, one account and one browser. Forged signatures for special addresses are refused.
+- Unlinking a sign-in method ends its sessions. **Everyone is signed out once by this update.**
+- `/api/ready` says only `ready` or `not_ready`. Its POST echo is gone.
+- One RPC read serves all visitors, also when the RPC is down. The RPC must be devnet.
+- Sign-in attempts are limited. The server warns about an unsafe production setup and stops on a guessable `AUTH_SECRET`.
+- Next.js 16.5.3 and other updates remove all critical and most other dependency reports.
+
+### Security, GitHub Actions
+- **The registry program is upgraded only when you start the workflow by hand.** Before, a push to `main` could do it.
+- Actions and tools are pinned and checked. New checks for the extension (Linux and Windows) and the web explorer.
+
+### Removed
+- Tests of removed features: the POST echo (`createApiHandler`, 4 tests), `TtlCache` (3 tests, replaced by the shared read) and `getEnv` (1 test).
+
 ## [Unreleased] - P-001: chat Agent mode runs the agent pipeline (2026-12-09)
 
 ### Changed — Anchor 1.2.2 / SBPF v3 (2026-12-09)

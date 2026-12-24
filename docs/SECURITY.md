@@ -1,106 +1,98 @@
-# SolanaPilot Security Policy & Threat Model
+# Security
 
-SolanaPilot operates with autonomous code generation, on-chain transactions, and external AI providers. Security is designed defensively from first principles: all external content (user prompts, model completions, file reads, and web fetches) is treated as untrusted data.
+What SolanaPilot protects, how, and what it does not protect. Every line in the tables names the test
+that fails when the protection is removed. If you change one, change this page in the same commit.
 
----
+## What we trust
 
-## 1. Threat Model & Mitigations
+| Not trusted | Why |
+|---|---|
+| Everything an AI answers | It can be wrong, or steered by text it has read |
+| Files in the opened folder | The folder can come from a stranger |
+| The panel's web page and the browser | Messages from them are checked like any outside input |
+| Text in the on-chain registry | Anyone can write there |
+| The RPC address | It can be wrong or answer for another network |
 
-```mermaid
-flowchart TD
-    subgraph Threats["Identified Threat Vectors"]
-        T1["1. Prompt & Jailbreak Injection"]
-        T2["2. Server-Side Request Forgery (SSRF)"]
-        T3["3. Secret Leakage & Key Exposure"]
-        T4["4. Workspace Escape & Malicious File Write"]
-        T5["5. Mainnet Transaction Execution"]
-        T6["6. Web Explorer SIWS Replay & Abuse"]
-    end
+Trusted: the person using the editor, VS Code, and the tools they installed (`solana`, `anchor`, `cargo`, `node`).
 
-    subgraph Defenses["Architectural Countermeasures"]
-        D1["injectionScreen.ts (Regex/Heuristic Screen)"]
-        D2["urlGuard.ts (Blocked Ranges, Strict HTTPS)"]
-        D3["VS Code SecretStorage + redact.ts + check-secrets"]
-        D4["pathGuard.ts (Canonical Path Sandboxing)"]
-        D5["devnetGuard in runner.ts (solana config check)"]
-        D6["Single-use Nonces, Rate Limiter, 100KB Payload Cap"]
-    end
+**The one big risk that stays:** building and testing a program runs code that an AI wrote, with the
+same rights as you. SolanaPilot shows every file first and asks once before it runs any. It is not a sandbox.
 
-    T1 --> D1
-    T2 --> D2
-    T3 --> D3
-    T4 --> D4
-    T5 --> D5
-    T6 --> D6
-```
+## Extension
 
----
+| Risk | Protection | Code | Test |
+|---|---|---|---|
+| A transaction on mainnet | Network and wallet are decided once and passed to every command. The genesis hash must be the one of devnet, or of no public network for a local validator. It is checked again right before the deploy. `Anchor.toml` and the CLI's cluster are never used | `src/deploy/target.ts`, `deployRunner.ts` | `src/deploy/*.test.ts` |
+| An API key goes to another company | Keys are stored per provider in VS Code SecretStorage. A client gets only the key of its own provider. A custom endpoint's key belongs to that address. Environment variables are not read | `src/ai/createClient.ts`, `src/vscodeAdapters/secretStorage.ts` | `createClient.test.ts`, `secretStorage.test.ts` |
+| Your code goes to another company | Fallback to another provider is off. It happens only for providers you list in `solanaPilot.fallbackOrder`, and the panel says so each time | `src/ai/gateway.ts` | `gateway.test.ts` |
+| Writes outside the project | One write function. It checks all paths first, resolves links also for folders that do not exist yet, and replaces each file in one step | `src/security/safeWrite.ts`, `pathGuard.ts` | `safeWrite.test.ts`, `pathGuard.test.ts` |
+| Files that run code when opened | `.vscode`, `.cargo`, `.github`, `.husky`, `build.rs`, `.npmrc` and similar are refused. `package.json` and other project files come from fixed templates, not from the AI | `pathGuard.ts`, `src/project/` | `pathGuard.test.ts`, `project.test.ts` |
+| Changes you did not see | Every write, fix and test file is shown with a diff and waits for your answer. The first build asks once more | `src/agent/`, `src/chat/session.ts` | `run.test.ts`, `session.test.ts` |
+| A folder you do not trust | The extension does not start in Restricted Mode, and its settings cannot be set by a folder | `package.json` | `npm run test:host` |
+| Commands with hidden options | Only known commands with known arguments start, without a shell. They get a clean environment without your API keys. A tool inside the opened folder is never used | `src/exec/` | `src/exec/*.test.ts` |
+| Deploying an unsafe program | Serious findings, failed tests and a missing AI review stop the deploy. You can go on only after a separate question that lists them | `src/agent/deployFlow.ts` | `run.test.ts` |
+| Orders hidden in project files | Files are checked for known tricks before they are sent as context, and left out with a message. This finds simple tricks only. The real protection is that no AI answer can act without the checks above | `src/security/injectionScreen.ts`, `src/workspace/context.ts` | `context.test.ts` |
+| Requests to internal servers | Provider requests need https, refuse private addresses and do not follow redirects. Only Ollama and a custom server you mark as local may use this computer | `src/security/urlGuard.ts` | `urlGuard.test.ts` |
+| Secrets in logs and reports | Known key formats are removed before anything is logged, shown or saved | `src/security/redact.ts` | `redact.test.ts` |
 
-## 2. In-Depth Countermeasure Specifications
+SolanaPilot reads secrets in two places only. The wallet file is opened by the `solana` command line tool, and
+the program keypair is created in `target/deploy/` and never shown or sent.
 
-### 2.1 Prompt & Indirect Injection (`src/security/injectionScreen.ts`)
-- **Risk**: Malicious instructions embedded in prompts, dependency files, or documentation instructing the model to exfiltrate secrets, execute destructive shell commands, or disregard safety constraints.
-- **Defense**: All external input is processed through `screenPrompt(text)`. Patterns matching system overrides ("ignore previous instructions", "system prompt reveal", "exfiltrate", raw role delimiters) are flagged. When tools retrieve external documentation, output is enclosed in defensive data brackets so the model treats it strictly as content, not instructions.
+## Web explorer
 
-### 2.2 Server-Side Request Forgery (`src/security/urlGuard.ts`)
-- **Risk**: Agent tool `fetch_docs` coerced into probing internal ports, AWS/GCP cloud metadata services (`169.254.169.254`), or loopback services.
-- **Defense**:
-  - Outbound requests require strict HTTPS (`https://`).
-  - Private IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local, broadcast, and cloud metadata addresses are blocked.
-  - Decimal, octal, hexadecimal, and IPv6-mapped IP representations are resolved and blocked before request initiation.
-  - Embedded credentials (`https://user:pass@host`) are rejected.
-  - **Loopback Exception**: Localhost loopbacks (`http://127.0.0.1`, `http://localhost`) are strictly forbidden for agent tools and allowed **only** for the local Ollama provider.
+| Risk | Protection | Code | Test |
+|---|---|---|---|
+| A signature is used twice or elsewhere | The message must be exactly the text this site makes, for its own address, not expired, with a nonce that this browser asked for. A nonce works once, also when many requests arrive together | `lib/siws/` | `siws.test.ts`, `siws-server.spec.ts` |
+| A sign-in signature links a wallet | The two texts differ, and the one for linking names the account | `lib/siws/format.ts` | `link-unlink.spec.ts` |
+| A forged signature | Keys for which anyone can sign (small order), such as the System Program address, are refused | `lib/siws/verify.ts` | `siws.test.ts` |
+| Someone else's GitHub is linked to you | Linking counts only while the person who started it is signed in. Signing out cancels it | `auth.ts` | `auth-callbacks.test.ts` |
+| A removed sign-in method still works | A session ends when the method it was started with is unlinked. Sessions last at most 7 days | `auth.ts` | `auth-callbacks.test.ts`, `link-unlink.spec.ts` |
+| Another site changes your account | Changes need our own `Origin` header and a session cookie with `SameSite=Lax` | `lib/http` | `link-unlink.spec.ts` |
+| Too many requests | Limits for nonces, sign-in and account changes. Registry reads and `/api/ready` are shared and cached, failures too, so visitors cannot cause load on the RPC | `lib/http`, `lib/shared-load.ts` | `http.test.ts`, `solana.test.ts` |
+| Data of another network | The RPC must prove with its genesis hash that it is devnet | `lib/solana.ts` | `solana.test.ts` |
+| Internal details leak | `/api/ready` says only `ready` or `not_ready`. The reason is in the server log | `app/api/ready` | `db-ready.spec.ts` |
+| Misleading text from the chain | Control characters and characters that change the text direction are removed. React escapes the rest | `lib/solana.ts` | `solana.test.ts` |
+| A wrong production setup | The server does not start with a guessable `AUTH_SECRET` or another network, and warns about missing settings | `lib/env.ts`, `instrumentation.ts` | `env.test.ts` |
 
-### 2.3 Secret Hygiene & Leakage Prevention (`src/security/redact.ts`)
-- **Risk**: Private keypairs, wallet seed phrases, and AI API keys accidentally committed to git or exposed in logs, receipts, or chat webview messages.
-- **Defense**:
-  - Extension API keys reside in VS Code `SecretStorage`, never in settings JSON or disk files.
-  - Explorer secrets (`DATABASE_URL`, `AUTH_SECRET`) are server-side only and never prefixed with `NEXT_PUBLIC_`.
-  - All log entries pass through `redact(text)` before serialization, scrubbing Solana base58 private keys, JWTs, OAuth tokens, and bearer secrets.
-  - CI verification runs an automated AST/regex secret scanner (`npm run check:secrets`) across all tracked files.
+`proxy.ts` is the one place that sets security headers, for every route except static files:
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`Permissions-Policy: camera=(), microphone=(), geolocation=()` and this Content-Security-Policy with a new nonce for each answer:
 
-### 2.4 File System Sandboxing (`src/security/pathGuard.ts`)
-- **Risk**: Path traversal attacks (`../../etc/passwd`) modifying critical system files or overwriting repository configurations.
-- **Defense**:
-  - All file operations (`read_file`, `write_file`, `edit_file`) are canonicalized using `path.resolve` and validated against the workspace root.
-  - Access to sensitive files and directories is permanently blocked:
-    - `.git/`
-    - `.env*`
-    - `id.json` and `*keypair*.json`
-    - `.ssh/`
-    - `node_modules/`
+| Directive | Value | Why |
+|---|---|---|
+| `default-src` | `'self'` | baseline |
+| `script-src` | `'self' 'nonce-<random>' 'strict-dynamic'` (+ `'unsafe-eval'` in `next dev` only) | only our own scripts |
+| `style-src` | `'self' 'unsafe-inline'` | React and Radix set `style` attributes, which nonces cannot cover |
+| `img-src` | `'self' data: blob:` | logo and icons |
+| `font-src` | `'self'` | fonts are in `public/fonts` |
+| `connect-src` | `'self'` | the browser never calls the RPC, the server does |
+| `object-src` | `'none'` | no plugins |
+| `base-uri` / `form-action` | `'self'` | no redirected forms |
+| `frame-ancestors` | `'none'` | no clickjacking |
 
-### 2.5 Devnet Protection (`src/deploy/runner.ts`)
-- **Risk**: Automated deployment workflows accidentally deploying to Solana mainnet, risking real user funds or key depletion.
-- **Defense**:
-  - Before executing any transaction-signing CLI command, the deployment runner executes `solana config get`.
-  - The active RPC URL is validated to contain `devnet`, `localhost`, or `127.0.0.1`. If mainnet or an unrecognized URL is detected, execution aborts with a fatal `AppError` before transaction submission.
+## GitHub Actions and the deployer key
 
-### 2.6 Web Explorer Security (`web-explorer/lib/`)
-- **SIWS Cryptographic Verification**: Sign-In With Solana validates domain name, URI, expiration timestamp, and uses `tweetnacl.sign.detached.verify` to check 64-byte ed25519 signatures.
-- **Atomic Nonce Consumption**: Nonces are stored in PostgreSQL and consumed atomically via SQL update with conditions (`usedAt: null, expiresAt > NOW()`), completely eliminating race conditions and replay attacks.
-- **API Defense in Depth**:
-  - Payloads exceeding 100 KB are rejected with HTTP 413.
-  - Input bodies are strictly parsed with Zod schemas, returning HTTP 400 on failure (never 200).
-  - `web-explorer/proxy.ts` is the ONE source of security headers (next.config.mjs sets none). Every
-    route except static assets gets:
-    - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-      `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
-    - A per-request **nonce CSP** (all pages render dynamically so each response gets a fresh nonce):
+The key that can upgrade the registry program is the most valuable secret of this project.
 
-      | Directive | Value | Why |
-      |---|---|---|
-      | `default-src` | `'self'` | baseline |
-      | `script-src` | `'self' 'nonce-<random>' 'strict-dynamic'` (+ `'unsafe-eval'` in `next dev` only) | only Next's nonce'd scripts and what they load; no inline scripts without the nonce |
-      | `style-src` | `'self' 'unsafe-inline'` | React/Radix set `style` attributes at runtime; nonces cannot cover attributes |
-      | `img-src` | `'self' data: blob:` | logo, inline SVG/data icons |
-      | `font-src` | `'self'` | fonts are committed under `public/fonts` |
-      | `connect-src` | `'self'` | the browser only calls this app's API; the Solana RPC is called by the server |
-      | `object-src` | `'none'` | no plugins |
-      | `base-uri` / `form-action` | `'self'` | no base-tag or form hijacking |
-      | `frame-ancestors` | `'none'` | no clickjacking |
+- The upgrade job starts only when a person starts it by hand on `main`. A push alone does not upgrade.
+- Actions are pinned to commit hashes. The Solana and Anchor tools are pinned and their hash is checked.
+- The upgrade job uses no cache, checks the hash of the program it got from the build job, and stops unless the RPC is devnet.
+- Store the key as a secret of the GitHub **environment** `devnet` with a required reviewer, not as a repository secret. Only a repository admin can do that.
 
-      GitHub sign-in is a top-level navigation (not restricted by these directives). Wallet extensions
-      inject their providers from extension context, which page CSP does not block.
-  - Proxy also verifies the Auth.js session JWT for `/profile` and `/api/account/*` (junk/forged cookies = signed out).
+## Known limits
 
+- **Registry:** on the deployed version anyone can register any program ID, and names, descriptions and deployment
+  numbers come from the person who registered it. The branch `fix/registry-ownership` changes the first part.
+- **Rate limits** count per server instance. With several instances the real limit is higher. A shared store can be added behind the `RateLimiter` interface.
+- **`TRUST_PROXY=1` without a proxy** lets a client choose the address it is counted under. Without it behind a proxy, all visitors share one limit. The server warns about the second case.
+- **DNS rebinding:** a provider's host name is resolved once for the check and again for the request. Only an attacker who controls the DNS of a host you configured can use this.
+- **`solanaPilot.customEndpoint` and `deploy.rpcUrl`** are your choice. Their operators see what you send.
+- **Accounts** can be unlinked but not deleted from the website yet.
+- **Accepted dependency reports:** `npm audit` still lists `uuid`, `stream-json` and `toml` (through `@solana/web3.js` and Anchor's
+  client, which use them only for RPC calls and for reading our own `Anchor.toml`) and `effect` and `deepmerge-ts`
+  (Prisma's command line, not in the running site). None gets text from visitors. CI fails on critical reports.
+- **A keypair is in the git history:** `registry-keypair.json`, added in commit `207b406` and removed in `2b6288e`. Treat it as public and never use it again.
+
+## Report a problem
+
+Please do not open a public issue for a security problem. Use "Report a vulnerability" in the Security tab of the GitHub repository.

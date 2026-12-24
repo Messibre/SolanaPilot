@@ -72,9 +72,8 @@ node scripts/smoke.mjs https://your-production-url.com
 
 Confirm that:
 - `/api/health` returns `200 OK`
-- `/api/ready` reports dependencies connected
-- Malformed inputs return `400` / `4xx` (never `200`)
-- Payloads exceeding 100 KB return `413 Payload Too Large`
+- `/api/ready` returns `200` and `{"status":"ready"}` (the reasons for `not_ready` are in the server log)
+- A wrong address for `/api/programs` returns `400`
 - Probe latencies are within acceptable limits (< 200 ms for health, < 500 ms for RPC)
 
 ---
