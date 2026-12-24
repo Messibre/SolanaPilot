@@ -7,6 +7,8 @@ export type ChatIntent = RunIntent | "frontend" | "talk";
 const QUESTION = /^(what|why|how|when|where|who|which|is|are|do|does|did|explain|tell me|can i|should i)\b/;
 const CREATE = /\b(create|generate|write|scaffold|make|build|implement|develop|start)\b/;
 const NEW_THING = /\b(program|contract|smart contract|vault|escrow|counter|token|staking|voting|game|dapp|project)\b/;
+/** "Change my_vault: add a second token" is about the existing program, whatever else it names. */
+const CHANGE_FIRST = /^(please )?(change|fix|update)\b/;
 const CHANGE = /\b(fix|update|modify|change|improve|refactor|rewrite|edit|add|remove|rename|extend)\b/;
 const DEPLOY = /\b(deploy|redeploy|ship)\b/;
 const REGISTER = /^(please )?(register|add .* to the registry)\b/;
@@ -17,6 +19,7 @@ export function detectIntent(message: string, hasPrograms: boolean): ChatIntent 
   if (QUESTION.test(text)) return "talk";
   if (REGISTER.test(text) && hasPrograms) return "register";
   if (FRONTEND.test(text) && (CREATE.test(text) || CHANGE.test(text))) return "frontend";
+  if (CHANGE_FIRST.test(text) && hasPrograms) return "change";
   // "Create a counter and deploy it" is a new program: a run offers to deploy at the end anyway.
   if (CREATE.test(text) && (NEW_THING.test(text) || !DEPLOY.test(text))) return "create";
   if (CHANGE.test(text)) return hasPrograms ? "change" : "create";

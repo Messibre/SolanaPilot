@@ -24,8 +24,14 @@ export async function selectProvider(): Promise<void> {
   await saveProvider(provider.id, model.trim());
 }
 
-/** Asks for a key, saves it, and checks it with the provider. Returns false when the user stopped. */
-export async function setApiKey(secrets: vscode.SecretStorage, initial?: ProviderId): Promise<boolean> {
+/** What the provider said. Without a problem, key, address and model work. */
+export interface KeyCheck {
+  provider: ProviderId;
+  problem?: string;
+}
+
+/** Asks for a key, saves it, and checks it with the provider. Returns undefined when the user stopped. */
+export async function setApiKey(secrets: vscode.SecretStorage, initial?: ProviderId): Promise<KeyCheck | undefined> {
   const config = readConfig();
   let provider = initial;
   if (!provider) {
@@ -33,11 +39,11 @@ export async function setApiKey(secrets: vscode.SecretStorage, initial?: Provide
     const picked = await vscode.window.showQuickPick(choices.map((id) => ({ label: PROVIDERS[id].label, id })), { placeHolder: "Whose key do you want to save?" });
     provider = picked?.id;
   }
-  if (!provider) return false;
+  if (!provider) return undefined;
   const info = PROVIDERS[provider];
   if (provider === "custom" && !config.customEndpoint.baseUrl) {
     void vscode.window.showErrorMessage("Set solanaPilot.customEndpoint.baseUrl to the address of your server first.");
-    return false;
+    return undefined;
   }
   const chosen = provider;
   const key = await vscode.window.showInputBox({
@@ -47,10 +53,9 @@ export async function setApiKey(secrets: vscode.SecretStorage, initial?: Provide
     ignoreFocusOut: true,
     validateInput: (value) => validateKeyForProvider(chosen, value),
   });
-  if (!key) return false;
+  if (!key) return undefined;
   await storeProviderKey(secrets, chosen, key, config.customEndpoint.baseUrl);
-  await testConnection(secrets, chosen);
-  return true;
+  return testConnection(secrets, chosen);
 }
 
 export async function removeApiKey(secrets: vscode.SecretStorage): Promise<void> {
@@ -65,19 +70,25 @@ export async function removeApiKey(secrets: vscode.SecretStorage): Promise<void>
 }
 
 /** Checks key, address and model with the provider. Sends no code. */
-export async function testConnection(secrets: vscode.SecretStorage, wanted?: ProviderId): Promise<boolean> {
+export async function testConnection(secrets: vscode.SecretStorage, wanted?: ProviderId): Promise<KeyCheck | undefined> {
+  let provider = wanted;
   try {
     const config = readConfig();
-    const provider = wanted ?? config.provider;
+    provider ??= config.provider;
     const client = await createProviderClient(secrets, provider, config);
     await client.healthCheck(AbortSignal.timeout(20_000));
     const label = PROVIDERS[provider].label;
     void vscode.window.showInformationMessage(provider === "mock" ? "The demo needs no connection." : `${label} accepted the key and the model.`);
-    return true;
+    return { provider };
   } catch (err: unknown) {
-    const answer = await vscode.window.showErrorMessage(redactString(classify(err).userMessage), "Set API Key", "Open Settings");
-    if (answer === "Set API Key") await vscode.commands.executeCommand("solanaPilot.setApiKey");
-    if (answer === "Open Settings") await vscode.commands.executeCommand("workbench.action.openSettings", "solanaPilot");
-    return false;
+    const problem = redactString(classify(err).userMessage);
+    void offerHelp(problem);
+    return provider && { provider, problem };
   }
+}
+
+async function offerHelp(problem: string): Promise<void> {
+  const answer = await vscode.window.showErrorMessage(problem, "Set API Key", "Open Settings");
+  if (answer === "Set API Key") await vscode.commands.executeCommand("solanaPilot.setApiKey");
+  if (answer === "Open Settings") await vscode.commands.executeCommand("workbench.action.openSettings", "solanaPilot");
 }

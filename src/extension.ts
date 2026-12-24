@@ -40,10 +40,10 @@ export function activate(context: vscode.ExtensionContext): void {
     deployToDevnet: () => panel.start("Deploy my program", "deploy"),
     registerProgram: () => panel.start("Register my program", "register"),
     generateFrontend: () => panel.start("Create a web app for my program", "frontend"),
-    setApiKey: (provider) => setApiKey(context.secrets, provider as ProviderId | undefined),
+    setApiKey: async (provider) => panel.showKeyCheck(await setApiKey(context.secrets, provider as ProviderId | undefined)),
     removeApiKey: () => removeApiKey(context.secrets),
     selectProviderAndModel: () => selectProvider(),
-    testConnection: () => testConnection(context.secrets),
+    testConnection: async () => panel.showKeyCheck(await testConnection(context.secrets)),
     checkTools: async () => {
       await panel.show();
       await panel.refreshTools();

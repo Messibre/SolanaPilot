@@ -47,7 +47,7 @@
         "command": "solanaPilot.generateProgram",
         "title": "Build a Program",
         "category": "SolanaPilot",
-        "icon": "$(sparkle)"
+        "icon": "$(code)"
       },
       {
         "command": "solanaPilot.deployToDevnet",

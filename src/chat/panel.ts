@@ -17,20 +17,22 @@ import { checkTools, type ToolCheck } from "../exec/toolCheck";
 import type { ProcessRunner } from "../exec/types";
 import { RegistryClient } from "../registry/client";
 import { showDiff } from "../vscodeAdapters/diffView";
+import type { KeyCheck } from "../vscodeAdapters/keyCommands";
 import { getProviderKey } from "../vscodeAdapters/secretStorage";
 import { createGateway, readConfig, readDeploySettings, saveProvider, settings } from "../vscodeAdapters/settings";
 import { buildWorkspaceContext } from "../workspace/context";
 import { HistoryStore } from "./history";
-import { buildChatHtml } from "./html";
+import { buildChatHtml, STYLES } from "./html";
+import { openLink, runPanelAction } from "./panelActions";
 import {
   safeParseIncomingWebviewMessage,
   type IncomingWebviewMessage,
-  type PanelAction,
   type PanelSettings,
   type WebviewOutgoingMessage,
 } from "./protocol";
 import { errorMessage } from "./results";
 import { ChatSession, type SessionDeps } from "./session";
+import { toolNote, toolUrl, withHelp } from "./toolHelp";
 
 const RUN_CODE_KEY = "solanaPilot.runCodeAccepted";
 const PROVIDER_CHOSEN_KEY = "solanaPilot.providerChosen";
@@ -56,6 +58,7 @@ export class ChatPanel implements vscode.WebviewViewProvider {
   private readonly history: HistoryStore;
   private readonly runner: ProcessRunner;
   private tools: ToolCheck[] | undefined;
+  private keyCheck: KeyCheck | undefined;
   private isReady = false;
   private queue: WebviewOutgoingMessage[] = [];
 
@@ -95,7 +98,7 @@ export class ChatPanel implements vscode.WebviewViewProvider {
     });
     view.webview.html = buildChatHtml({
       cspSource: view.webview.cspSource,
-      styleUri: uri("chat.css"),
+      styleUris: STYLES.map(uri),
       scriptUri: uri("chat.js"),
       nonce: randomBytes(24).toString("base64url"),
     });
@@ -199,52 +202,21 @@ export class ChatPanel implements vscode.WebviewViewProvider {
       case "insertCode":
         return this.insertCode(message.code);
       case "setProvider":
+        this.keyCheck = undefined;
         await saveProvider(message.provider, message.model);
         await this.context.globalState.update(PROVIDER_CHOSEN_KEY, true);
         return this.sendSettings();
       case "action":
-        return this.runAction(message.action);
-    }
-  }
-
-  private async runAction(action: PanelAction): Promise<void> {
-    const command = (id: string, ...args: unknown[]) => vscode.commands.executeCommand(id, ...args);
-    switch (action) {
-      case "checkTools":
-        return this.refreshTools();
-      case "setKey":
-        await command("solanaPilot.setApiKey", readConfig().provider);
-        return this.sendSettings();
-      case "startApp":
-        return this.startWebApp();
-      case "openExplorer": {
-        const id = this.lastSummary?.deployed?.programId;
-        if (id) await vscode.env.openExternal(vscode.Uri.parse(`https://explorer.solana.com/address/${id}?cluster=devnet`));
-        return;
-      }
-      case "installHelp":
-        await vscode.env.openExternal(vscode.Uri.parse("https://www.anchor-lang.com/docs/installation"));
-        return;
-      case "getSol":
-        await vscode.env.openExternal(vscode.Uri.parse("https://faucet.solana.com"));
-        return;
-      case "openFolder":
-        await command("workbench.action.files.openFolder");
-        return;
-      case "openSettings":
-        await command("workbench.action.openSettings", "solanaPilot");
-        return;
-      case "testConnection":
-      case "showLogs":
-      case "exportReceipt":
-        await command(`solanaPilot.${action}`);
-        return;
-      case "deploy":
-        return this.start("Deploy my program", "deploy");
-      case "register":
-        return this.start("Register my program", "register");
-      case "frontend":
-        return this.start("Create a web app for my program", "frontend");
+        return runPanelAction(message.action, {
+          session: this.session,
+          provider: () => readConfig().provider,
+          workspaceRoot,
+          deployedProgram: () => this.lastSummary?.deployed?.programId,
+          start: (text, intent) => this.start(text, intent),
+          refreshTools: () => this.refreshTools(),
+        });
+      case "toolHelp":
+        return openLink(toolUrl(message.tool));
     }
   }
 
@@ -255,19 +227,18 @@ export class ChatPanel implements vscode.WebviewViewProvider {
     this.send({ type: "insertCode" });
   }
 
-  /** The commands are fixed text and run where the user can see and stop them. */
-  private startWebApp(): void {
-    const root = workspaceRoot();
-    if (!root) return;
-    const terminal = vscode.window.createTerminal({ name: "SolanaPilot web app", cwd: path.join(root, "app") });
-    terminal.show();
-    terminal.sendText("npm install --ignore-scripts --no-audit --no-fund");
-    terminal.sendText("npm run dev");
-  }
-
   public async refreshTools(): Promise<void> {
+    this.tools = undefined;
+    await this.sendSettings();
     this.tools = await checkTools(this.runner, workspaceRoot() ?? this.context.extensionPath);
     await this.sendSettings();
+  }
+
+  /** The result of a check that the user started, from the panel or from a command. */
+  public showKeyCheck(check: KeyCheck | undefined): void {
+    if (!check) return;
+    this.keyCheck = check;
+    this.refresh();
   }
 
   private async keyState(provider: ProviderId, customUrl: string): Promise<PanelSettings["key"]> {
@@ -286,7 +257,9 @@ export class ChatPanel implements vscode.WebviewViewProvider {
         providers: (Object.keys(PROVIDERS) as ProviderId[]).map((id) => ({ id, ...PROVIDERS[id] })),
         providerChosen: isSet || this.context.globalState.get<boolean>(PROVIDER_CHOSEN_KEY) === true,
         key: await this.keyState(config.provider, config.customEndpoint.baseUrl),
-        tools: this.tools,
+        keyProblem: this.keyCheck?.provider === config.provider ? this.keyCheck.problem : undefined,
+        tools: this.tools?.map(withHelp),
+        toolNote: toolNote(process.platform),
         hasFolder: workspaceRoot() !== undefined,
         running: this.session.isRunning,
       });
