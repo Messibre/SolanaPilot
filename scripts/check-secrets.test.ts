@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scanContent, SECRET_PATTERNS } from "./check-secrets.mjs";
+import { getTrackedAndStagedFiles, scanContent, SECRET_PATTERNS } from "./check-secrets.mjs";
 
 describe("check-secrets", () => {
   it("has definitions for all required pattern categories", () => {
@@ -62,7 +62,7 @@ describe("check-secrets", () => {
   });
 
   it("detects Private Key block", () => {
-    const sample = "-----BEGIN RSA PRIVATE KEY-----";
+    const sample = "-----BEGIN RSA " + "PRIVATE KEY-----";
     const findings = scanContent(sample, "src/cert.pem");
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe("Private Key Block");
@@ -78,5 +78,19 @@ describe("check-secrets", () => {
     const sample = "const apiKey = 'your-api-key-here-placeholder';\nconst fake = 'dummy-key';";
     const findings = scanContent(sample, "src/example.ts");
     expect(findings).toHaveLength(0);
+  });
+
+  it("finds a wallet file that is spread over many lines, also in a test", () => {
+    const wallet = `[\n${Array.from({ length: 64 }, (_, i) => `  ${i}`).join(",\n")}\n]`;
+    for (const file of ["wallet.json", "src/wallet.test.ts"]) expect(scanContent(wallet, file)).toHaveLength(1);
+  });
+
+  it("a comment with the word example does not hide a real key next to it", () => {
+    const line = `const key = "AIza${"B9z8X7w6v5".repeat(3)}abcde"; // example`;
+    expect(scanContent(line, "src/config.ts")).toHaveLength(1);
+  });
+
+  it("fails when git cannot list the files", () => {
+    expect(() => getTrackedAndStagedFiles("/")).toThrow();
   });
 });

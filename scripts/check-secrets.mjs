@@ -63,57 +63,28 @@ export function isPlaceholder(text, filepath = "") {
   return PLACEHOLDER_SUBSTRINGS.some((ph) => lower.includes(ph.toLowerCase()));
 }
 
+/** Tests need values that look like API keys. A wallet or a private key block is never fine, also there. */
+const RULES_FOR_TESTS = new Set(["Solana 64-byte Keypair Array", "Private Key Block"]);
+
+/** Looks at the whole text, so a key spread over several lines is found too. */
 export function scanContent(content, filepath = "") {
+  const isTest = /\.(test|spec)\.[cm]?[jt]sx?$/.test(filepath);
   const findings = [];
-  const lines = content.split(/\r?\n/);
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const lineNum = i + 1;
-
-    for (const pattern of SECRET_PATTERNS) {
-      const match = pattern.regex.exec(line);
-      if (match) {
-        const matchedText = match[0];
-        if (isPlaceholder(matchedText, filepath) || isPlaceholder(line, filepath)) {
-          continue;
-        }
-        findings.push({
-          file: filepath,
-          line: lineNum,
-          rule: pattern.name,
-        });
-      }
+  for (const pattern of SECRET_PATTERNS) {
+    if (isTest && !RULES_FOR_TESTS.has(pattern.name)) continue;
+    for (const match of content.matchAll(new RegExp(pattern.regex, `${pattern.regex.flags}g`))) {
+      if (isPlaceholder(match[0], filepath)) continue;
+      findings.push({ file: filepath, line: content.slice(0, match.index).split("\n").length, rule: pattern.name });
     }
   }
-
-  return findings;
+  return findings.sort((a, b) => a.line - b.line);
 }
 
+/** Files git knows about, staged ones included. Fails when git fails: no list must not mean no secrets. */
 export function getTrackedAndStagedFiles(cwd = process.cwd()) {
-  try {
-    const tracked = execFileSync("git", ["ls-files"], { cwd, encoding: "utf8" })
-      .split("\n")
-      .map((f) => f.trim())
-      .filter(Boolean);
-
-    const staged = execFileSync("git", ["diff", "--name-only", "--cached"], {
-      cwd,
-      encoding: "utf8",
-    })
-      .split("\n")
-      .map((f) => f.trim())
-      .filter(Boolean);
-
-    const all = Array.from(new Set([...tracked, ...staged]));
-    return all.filter((file) => {
-      // Exclude binary files or non-code by extension
-      const ext = path.extname(file).toLowerCase();
-      return !imageOrBinaryExts.has(ext);
-    });
-  } catch {
-    return [];
-  }
+  return execFileSync("git", ["ls-files", "-z"], { cwd, encoding: "utf8" })
+    .split("\0")
+    .filter((file) => file && !imageOrBinaryExts.has(path.extname(file).toLowerCase()));
 }
 
 const imageOrBinaryExts = new Set([

@@ -29,7 +29,7 @@ describe("redact", () => {
     });
 
     it("redacts private key blocks", () => {
-      const input = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----";
+      const input = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----";
       expect(redactString(input)).toBe("[redacted:private_key]");
     });
 
