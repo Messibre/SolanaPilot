@@ -64,6 +64,7 @@ out/**
 
 # Test harnesses and their output (not part of the extension)
 e2e-webview/**
+e2e-flow/**
 test-results/**
 .editorconfig
 .eslintrc.json
