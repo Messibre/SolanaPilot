@@ -48,7 +48,7 @@ export class MockLlmClient implements LlmClient {
     if (this.queue.length > 0) {
       const item = this.queue.shift();
       if (!item) {
-        return this.buildDefaultResult(req);
+        return this.buildDefaultResult();
       }
 
       if (item.delayMs && item.delayMs > 0) {
@@ -73,7 +73,7 @@ export class MockLlmClient implements LlmClient {
       return {
         text,
         provider: "mock",
-        model: typeof res === "object" && res.model ? res.model : req.model ?? "mock-model",
+        model: typeof res === "object" && res.model ? res.model : "mock-model",
         usage:
           typeof res === "object" && res.usage
             ? res.usage
@@ -82,10 +82,10 @@ export class MockLlmClient implements LlmClient {
       };
     }
 
-    return this.buildDefaultResult(req);
+    return this.buildDefaultResult();
   }
 
-  private buildDefaultResult(req: LlmRequest): LlmResult {
+  private buildDefaultResult(): LlmResult {
     const defaultRes = this.defaultResponse;
     const text = typeof defaultRes === "string" ? defaultRes : defaultRes.text ?? "";
     return {
@@ -94,7 +94,7 @@ export class MockLlmClient implements LlmClient {
       model:
         typeof defaultRes === "object" && defaultRes.model
           ? defaultRes.model
-          : req.model ?? "mock-model",
+          : "mock-model",
       usage:
         typeof defaultRes === "object" && defaultRes.usage
           ? defaultRes.usage

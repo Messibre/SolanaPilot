@@ -37,7 +37,7 @@ describe("ai/providers/anthropic - AnthropicClient", () => {
       apiKey: secretKey,
       baseUrl: "https://api.anthropic.com",
       fetchFn: mockFetch,
-      defaultModel: "claude-3-5-sonnet-20241022",
+      defaultModel: "claude-opus-5-6",
     });
 
     const result = await client.generate({
@@ -56,15 +56,16 @@ describe("ai/providers/anthropic - AnthropicClient", () => {
     expect(headers["Content-Type"]).toBe("application/json");
 
     const body = JSON.parse(String(capturedOptions?.body));
-    expect(body.model).toBe("claude-3-5-sonnet-20241022");
+    expect(body.model).toBe("claude-opus-5-6");
     expect(body.system).toBe("You are a helpful assistant.");
     expect(body.messages).toEqual([{ role: "user", content: "Hi" }]);
     expect(body.max_tokens).toBe(1024);
-    expect(body.temperature).toBe(0.7);
+    // Current Claude models refuse a request that sets temperature.
+    expect(body).not.toHaveProperty("temperature");
 
     expect(result.text).toBe("Hello from Claude");
     expect(result.provider).toBe("anthropic");
-    expect(result.model).toBe("claude-3-5-sonnet-20241022");
+    expect(result.model).toBe("claude-opus-5-6");
     expect(result.usage).toEqual({
       promptTokens: 15,
       completionTokens: 8,

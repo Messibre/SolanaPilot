@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
+import { createClient, MissingKeyError } from "./createClient";
 import { LlmGateway } from "./gateway";
 import type { LlmClient, LlmRequest, LlmResult } from "./types";
 import { loadConfig } from "../core/config";
 import {
-  ConfigError,
   AuthError,
   ProviderError,
   ProviderTimeoutError,
@@ -12,7 +12,7 @@ import {
 } from "../core/errors";
 
 function createMockClient(
-  id: "gemini" | "anthropic" | "openaiCompatible" | "ollama" | "mock",
+  id: "gemini" | "anthropic" | "openai" | "ollama" | "mock",
   generateFn: (req: LlmRequest) => Promise<LlmResult>
 ): LlmClient {
   return {
@@ -23,25 +23,23 @@ function createMockClient(
 }
 
 describe("ai/gateway - LlmGateway", () => {
-  it("fails fast with ConfigError before network call if required API key is missing", async () => {
+  it("fails fast with MissingKeyError before network call if required API key is missing", async () => {
     const config = loadConfig({ provider: "gemini" });
-    const mockClient = createMockClient("gemini", async () => ({
-      text: "hello",
-      provider: "gemini",
-      model: "gemini-2.0-flash",
-    }));
+    const network = vi.spyOn(globalThis, "fetch");
+    const asked: string[] = [];
 
     const gateway = new LlmGateway({
       config,
-      secrets: {}, // Missing geminiApiKey
-      clientFactory: () => mockClient,
+      createClient: (id) => createClient(id, config, async (provider) => void asked.push(provider)),
     });
 
     await expect(
       gateway.generate({ messages: [{ role: "user", content: "hi" }] })
-    ).rejects.toThrow(ConfigError);
+    ).rejects.toThrow(MissingKeyError);
 
-    expect(mockClient.generate).not.toHaveBeenCalled();
+    expect(asked).toEqual(["gemini"]);
+    expect(network).not.toHaveBeenCalled();
+    network.mockRestore();
   });
 
   it("never includes API key in error message when call fails", async () => {
@@ -53,8 +51,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: { geminiApiKey: SECRET_KEY },
-      clientFactory: () => mockClient,
+      createClient: async () => mockClient,
       sleepFn: async () => {},
     });
 
@@ -70,7 +67,8 @@ describe("ai/gateway - LlmGateway", () => {
   it("handles timeout with ProviderTimeoutError using AbortSignal", async () => {
     const config = loadConfig({
       provider: "mock",
-      fallbackOrder: ["mock"],
+      timeouts: { requestMs: 1000 },
+      retries: { maxRetries: 0 },
     });
 
     const mockClient = createMockClient("mock", (req) => {
@@ -83,10 +81,8 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {},
-      clientFactory: () => mockClient,
+      createClient: async () => mockClient,
       sleepFn: async () => {},
-      timeoutMs: 25,
     });
 
     await expect(
@@ -116,8 +112,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {},
-      clientFactory: () => mockClient,
+      createClient: async () => mockClient,
       sleepFn: sleepMock,
     });
 
@@ -145,8 +140,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {},
-      clientFactory: () => mockClient,
+      createClient: async () => mockClient,
       sleepFn: sleepMock,
     });
 
@@ -173,8 +167,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {},
-      clientFactory: () => mockClient,
+      createClient: async () => mockClient,
       sleepFn: sleepMock,
     });
 
@@ -189,7 +182,7 @@ describe("ai/gateway - LlmGateway", () => {
   it("falls back to next provider in fallbackOrder on provider_error/timeout", async () => {
     const config = loadConfig({
       provider: "gemini",
-      fallbackOrder: ["gemini", "anthropic"],
+      fallbackOrder: ["anthropic"],
       retries: { maxRetries: 0 }, // no retries to test immediate fallback
     });
 
@@ -205,11 +198,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {
-        geminiApiKey: "gemini-key",
-        anthropicApiKey: "anthropic-key",
-      },
-      clientFactory: (id) => (id === "gemini" ? geminiClient : anthropicClient),
+      createClient: async (id) => (id === "gemini" ? geminiClient : anthropicClient),
       sleepFn: async () => {},
     });
 
@@ -226,7 +215,7 @@ describe("ai/gateway - LlmGateway", () => {
   it("does not fallback when error is AuthError or ConfigError", async () => {
     const config = loadConfig({
       provider: "gemini",
-      fallbackOrder: ["gemini", "anthropic"],
+      fallbackOrder: ["anthropic"],
     });
 
     const geminiClient = createMockClient("gemini", async () => {
@@ -241,11 +230,7 @@ describe("ai/gateway - LlmGateway", () => {
 
     const gateway = new LlmGateway({
       config,
-      secrets: {
-        geminiApiKey: "bad-key",
-        anthropicApiKey: "anthropic-key",
-      },
-      clientFactory: (id) => (id === "gemini" ? geminiClient : anthropicClient),
+      createClient: async (id) => (id === "gemini" ? geminiClient : anthropicClient),
       sleepFn: async () => {},
     });
 
@@ -254,6 +239,42 @@ describe("ai/gateway - LlmGateway", () => {
     ).rejects.toThrow(AuthError);
 
     expect(anthropicClient.generate).not.toHaveBeenCalled();
+  });
+
+  it("never tries another provider unless the user listed it, however the first one fails", async () => {
+    for (const error of [new ProviderError("outage", true), new ProviderTimeoutError(), new ProviderRateLimitedError()]) {
+      const config = loadConfig({ provider: "gemini", retries: { maxRetries: 0 } });
+      const asked: string[] = [];
+      const gateway = new LlmGateway({
+        config,
+        createClient: async (id) => {
+          asked.push(id);
+          return createMockClient("gemini", async () => {
+            throw error;
+          });
+        },
+        sleepFn: async () => {},
+      });
+      await expect(gateway.generate({ messages: [{ role: "user", content: "my code" }] })).rejects.toBe(error);
+      expect(asked).toEqual(["gemini"]);
+    }
+  });
+
+  it("tells the user before a request goes to a fallback provider", async () => {
+    const events: string[] = [];
+    const gateway = new LlmGateway({
+      config: loadConfig({ provider: "gemini", fallbackOrder: ["anthropic"], retries: { maxRetries: 0 } }),
+      createClient: async (id) =>
+        createMockClient(id === "gemini" ? "gemini" : "anthropic", async () => {
+          events.push(`ask ${id}`);
+          if (id === "gemini") throw new ProviderError("outage", true);
+          return { text: "ok", provider: "anthropic", model: "m" };
+        }),
+      onFallback: (from, to) => events.push(`${from} to ${to}`),
+      sleepFn: async () => {},
+    });
+    await gateway.generate({ messages: [{ role: "user", content: "hi" }] });
+    expect(events).toEqual(["ask gemini", "gemini to anthropic", "ask anthropic"]);
   });
 
   describe("cancellation via request.signal", () => {
@@ -271,16 +292,15 @@ describe("ai/gateway - LlmGateway", () => {
       });
 
     it("aborts the in-flight provider request and rejects with RunCancelledError, no retry or fallback", async () => {
-      const config = loadConfig({ provider: "mock", fallbackOrder: ["mock", "ollama"] });
+      const config = loadConfig({ provider: "mock", fallbackOrder: ["ollama"] });
       const seen: AbortSignal[] = [];
       const primary = hangingClient("mock", seen);
       const fallback = hangingClient("ollama", []);
       const sleepFn = vi.fn(async () => {});
       const gateway = new LlmGateway({
         config,
-        clientFactory: (id) => (id === "mock" ? primary : fallback),
+        createClient: async (id) => (id === "mock" ? primary : fallback),
         sleepFn,
-        timeoutMs: 60_000,
       });
       const controller = new AbortController();
 
@@ -301,7 +321,7 @@ describe("ai/gateway - LlmGateway", () => {
     it("does not call the provider when the signal is already aborted", async () => {
       const config = loadConfig({ provider: "mock" });
       const client = hangingClient("mock", []);
-      const gateway = new LlmGateway({ config, clientFactory: () => client });
+      const gateway = new LlmGateway({ config, createClient: async () => client });
       const controller = new AbortController();
       controller.abort();
 

@@ -1,264 +1,147 @@
 /**
- * Ollama provider for local LLM inference.
- * Strictly fetch-based without third-party SDKs per Agent.md §7.
- * Adheres strictly to Agent.md §6, §10, and §13.
+ * Ollama: a model on the user's own computer. The answer is streamed, because Node drops a request
+ * that sends no data for five minutes and a local model can need longer than that.
  * Zero vscode imports allowed.
  */
 
+import { ConfigError, ParseFailureError, SolanaPilotError } from "../../core/errors";
+import { redactString } from "../../security/redact";
+import { defaultModel, PROVIDERS } from "../models";
 import type { LlmClient, LlmRequest, LlmResult } from "../types";
-import { guardedFetch } from "../../security/urlGuard";
-import {
-  ConfigError,
-  ParseFailureError,
-  ProviderError,
-  ProviderRateLimitedError,
-  ProviderTimeoutError,
-  SolanaPilotError,
-  classify,
-} from "../../core/errors";
+import { callProvider, cutOffError, readJson, requireText, toProviderError } from "./http";
 
-declare module "../types" {
-  interface LlmResult {
-    warnings?: string[];
-    metadata?: Record<string, unknown>;
-  }
-}
+const LABEL = PROVIDERS.ollama.label;
+/** Ollama's own default window is too small for a program and silently cuts the prompt. */
+const CONTEXT_TOKENS = 32768;
 
 export interface OllamaClientOptions {
   baseUrl?: string;
   isLocal?: boolean;
   defaultModel?: string;
-  defaultTimeoutMs?: number;
   fetchFn?: typeof fetch;
+}
+
+interface ChatChunk {
+  message?: { content?: string };
+  done_reason?: string;
+  error?: string;
+  prompt_eval_count?: number;
+  eval_count?: number;
+}
+
+function isLoopback(address: string): boolean {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 export class OllamaClient implements LlmClient {
   public readonly id = "ollama" as const;
   private readonly baseUrl: string;
+  private readonly model: string;
   private readonly isLocal: boolean;
-  private readonly defaultModel: string;
-  private readonly defaultTimeoutMs: number;
-  private readonly fetchFn?: typeof fetch;
 
-  constructor(options?: OllamaClientOptions) {
-    this.baseUrl = options?.baseUrl ?? "http://127.0.0.1:11434";
-    this.defaultModel = options?.defaultModel ?? "codellama";
-    this.defaultTimeoutMs = options?.defaultTimeoutMs ?? 120_000;
-    this.fetchFn = options?.fetchFn;
-
-    if (options?.isLocal !== undefined) {
-      this.isLocal = options.isLocal;
-    } else {
-      this.isLocal = this.isLoopbackHost(this.baseUrl);
-    }
-  }
-
-  private assertAllowedUrl(): void {
-    const isLoopback = this.isLoopbackHost(this.baseUrl);
-    if (!isLoopback && !this.isLocal) {
-      throw new ConfigError(
-        `Ollama provider refused non-loopback URL '${this.baseUrl}'. Set isLocal: true to allow remote endpoints.`
-      );
-    }
+  constructor(private readonly options: OllamaClientOptions = {}) {
+    this.baseUrl = (options.baseUrl || "http://127.0.0.1:11434").replace(/\/+$/, "");
+    this.model = options.defaultModel ?? defaultModel("ollama");
+    this.isLocal = options.isLocal ?? isLoopback(this.baseUrl);
   }
 
   public async generate(req: LlmRequest): Promise<LlmResult> {
-    this.assertAllowedUrl();
-    const endpoint = `${this.baseUrl.replace(/\/+$/, "")}/api/chat`;
-    const model = req.model ?? this.defaultModel;
+    const response = await this.call("/api/chat", req.signal, {
+      model: this.model,
+      messages: [...(req.system ? [{ role: "system", content: req.system }] : []), ...req.messages],
+      stream: true,
+      ...(req.jsonMode ? { format: "json" } : {}),
+      options: {
+        num_ctx: CONTEXT_TOKENS,
+        ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+        ...(req.maxTokens !== undefined ? { num_predict: req.maxTokens } : {}),
+      },
+    });
 
-    const messages = [
-      ...(req.system ? [{ role: "system", content: req.system }] : []),
-      ...req.messages,
-    ];
-
-    const body: Record<string, unknown> = {
-      model,
-      messages,
-      stream: false,
-    };
-
-    if (req.jsonMode) {
-      body.format = "json";
-    }
-    if (req.temperature !== undefined) {
-      body.options = { temperature: req.temperature };
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.defaultTimeoutMs);
-
-    if (req.signal) {
-      req.signal.addEventListener("abort", () => controller.abort(), { once: true });
-    }
-
-    try {
-      const response = await guardedFetch(
-        endpoint,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        },
-        {
-          allowLoopback: this.isLocal,
-          fetchFn: this.fetchFn,
-        }
-      );
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        let errBody: string;
-        try {
-          errBody = await response.text();
-        } catch {
-          errBody = response.statusText;
-        }
-        throw this.mapHttpStatus(response.status, errBody);
-      }
-
-      return await this.parseChatResponse(response, model, req.jsonMode);
-    } catch (err: unknown) {
-      clearTimeout(timeoutId);
-      this.handleError(err);
-    }
-  }
-
-  public async listModels(): Promise<string[]> {
-    this.assertAllowedUrl();
-    const endpoint = `${this.baseUrl.replace(/\/+$/, "")}/api/tags`;
-
-    try {
-      const response = await guardedFetch(
-        endpoint,
-        { method: "GET" },
-        {
-          allowLoopback: this.isLocal,
-          fetchFn: this.fetchFn,
-        }
-      );
-
-      if (!response.ok) {
-        throw new ConfigError(`Ollama failed to list models: HTTP ${response.status}`);
-      }
-
-      const json = (await response.json()) as {
-        models?: Array<{ name?: string; model?: string }>;
-      };
-
-      return (json.models ?? []).map((m) => m.name ?? m.model ?? "").filter(Boolean);
-    } catch (err: unknown) {
-      this.handleError(err);
-    }
-  }
-
-  public async healthCheck(modelToCheck?: string): Promise<void> {
-    const target = modelToCheck ?? this.defaultModel;
-    const installed = await this.listModels();
-
-    const hasModel =
-      installed.includes(target) ||
-      installed.some(
-        (m) => m.startsWith(`${target}:`) || target.startsWith(`${m.split(":")[0]}:`)
-      );
-
-    if (!hasModel) {
-      throw new ConfigError(
-        `Ollama model '${target}' is not installed. Run 'ollama pull ${target}' to install it.`
-      );
-    }
-  }
-
-  private isLoopbackHost(urlStr: string): boolean {
-    try {
-      const parsed = new URL(urlStr);
-      const host = parsed.hostname.toLowerCase();
-      return host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1";
-    } catch {
-      return false;
-    }
-  }
-
-  private async parseChatResponse(
-    response: Response,
-    model: string,
-    jsonMode?: boolean
-  ): Promise<LlmResult> {
-    const json = (await response.json()) as {
-      message?: { content?: string };
-      prompt_eval_count?: number;
-      eval_count?: number;
-    };
-
-    const text = json.message?.content;
-    if (text === undefined || text === null || text.trim().length === 0) {
-      throw new ParseFailureError("Ollama provider returned empty content");
-    }
-
-    let isJson = false;
-    try {
-      JSON.parse(text);
-      isJson = true;
-    } catch {
-      isJson = false;
-    }
-
-    let warnings: string[] | undefined;
-    if (jsonMode && !isJson) {
-      warnings = ["Model output is not valid JSON despite jsonMode requested"];
-    }
-
-    const usage = {
-      promptTokens: json.prompt_eval_count ?? 0,
-      completionTokens: json.eval_count ?? 0,
-      totalTokens: (json.prompt_eval_count ?? 0) + (json.eval_count ?? 0),
-    };
-
+    const { text, last } = await this.readStream(response);
+    if (last.done_reason === "length") throw cutOffError(LABEL);
+    const promptTokens = last.prompt_eval_count ?? 0;
+    const completionTokens = last.eval_count ?? 0;
     return {
-      text,
-      provider: "ollama",
-      model,
-      usage,
-      metadata: { isJson },
-      warnings,
+      text: requireText(LABEL, text),
+      provider: this.id,
+      model: this.model,
+      usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
     };
   }
 
-  private mapHttpStatus(status: number, body: string): SolanaPilotError {
-    if (status === 404) {
-      return new ConfigError(`Ollama endpoint or model not found (404): ${body}`);
-    }
-    if (status === 429) {
-      return new ProviderRateLimitedError(`Ollama rate limited: ${body}`);
-    }
-    if (status >= 500) {
-      return new ProviderError(`Ollama server error (${status}): ${body}`, true);
-    }
-    return new ProviderError(`Ollama request error (${status}): ${body}`, false);
+  public async listModels(signal?: AbortSignal): Promise<string[]> {
+    const response = await this.call("/api/tags", signal);
+    const json = await readJson<{ models?: Array<{ name?: string }> }>(LABEL, response);
+    return (json.models ?? []).map((m) => m.name ?? "").filter(Boolean);
   }
 
-  private handleError(err: unknown): never {
-    if (err instanceof SolanaPilotError) {
-      throw err;
+  public async healthCheck(signal?: AbortSignal): Promise<void> {
+    const installed = await this.listModels(signal);
+    const wanted = this.model.includes(":") ? this.model : `${this.model}:latest`;
+    if (!installed.includes(wanted)) {
+      throw new ConfigError(`Ollama model "${this.model}" is not installed. Run: ollama pull ${this.model}`);
     }
+  }
 
-    const name = (err as Error)?.name;
-    const msg = String((err as Error)?.message ?? err);
-    const code = (err as { cause?: { code?: string } })?.cause?.code;
+  /** One JSON object per line; the last one carries the token counts. */
+  private async readStream(response: Response): Promise<{ text: string; last: ChatChunk }> {
+    let text = "";
+    let last: ChatChunk = {};
+    let raw: string;
+    try {
+      raw = await response.text();
+    } catch (err: unknown) {
+      throw toProviderError(LABEL, err);
+    }
+    for (const line of raw.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        last = JSON.parse(line) as ChatChunk;
+      } catch (err: unknown) {
+        throw new ParseFailureError(`${LABEL} sent an answer that is not JSON.`, err);
+      }
+      if (last.error) throw new ParseFailureError(`${LABEL} stopped: ${redactString(last.error).slice(0, 300)}`);
+      text += last.message?.content ?? "";
+    }
+    return { text, last };
+  }
 
-    if (code === "ECONNREFUSED" || /econnrefused|fetch failed/i.test(msg)) {
+  private async call(path: string, signal?: AbortSignal, body?: unknown): Promise<Response> {
+    if (!this.isLocal) {
       throw new ConfigError(
-        `Ollama service is not running at ${this.baseUrl}. Please start the Ollama service (e.g. 'ollama serve') and try again.`,
-        err
+        `The Ollama address "${this.baseUrl}" is not on this computer. For a remote server, use the custom provider.`,
       );
     }
-
-    if (name === "AbortError" || /abort|timed? out/i.test(msg)) {
-      throw new ProviderTimeoutError("Ollama request timed out", err);
+    try {
+      return await callProvider({
+        label: LABEL,
+        model: this.model,
+        url: `${this.baseUrl}${path}`,
+        method: body === undefined ? "GET" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal,
+        isLocal: true,
+        fetchFn: this.options.fetchFn,
+      });
+    } catch (err: unknown) {
+      throw this.explain(err);
     }
+  }
 
-    throw classify(err);
+  private explain(err: unknown): SolanaPilotError {
+    const error = toProviderError(LABEL, err);
+    if (error.category === "config" && /does not know the model/.test(error.userMessage)) {
+      return new ConfigError(`Ollama model "${this.model}" is not installed. Run: ollama pull ${this.model}`, err);
+    }
+    if (/Could not reach/.test(error.userMessage)) {
+      return new ConfigError(`Ollama is not running at ${this.baseUrl}. Start it with: ollama serve`, err);
+    }
+    return error;
   }
 }

@@ -45,7 +45,7 @@ describe("ai/providers/openaiCompatible - OpenAiCompatibleClient", () => {
     });
 
     expect(result.text).toBe("OpenAI answer");
-    expect(result.provider).toBe("openaiCompatible");
+    expect(result.provider).toBe("openai");
     expect(capturedUrl).toBe("https://api.openai.com/v1/chat/completions");
     expect(capturedHeaders["Authorization"]).toBe("Bearer sk-test-key");
     expect(capturedHeaders["Content-Type"]).toBe("application/json");
@@ -75,7 +75,7 @@ describe("ai/providers/openaiCompatible - OpenAiCompatibleClient", () => {
 
     expect(capturedUrl).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(capturedHeaders["Authorization"]).toBe("Bearer sk-or-test-key");
-    expect(capturedHeaders["HTTP-Referer"]).toBeDefined();
+    expect(capturedHeaders).not.toHaveProperty("HTTP-Referer");
     expect(capturedHeaders["X-Title"]).toBe("SolanaPilot");
   });
 

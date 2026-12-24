@@ -1,243 +1,110 @@
 /**
- * Gemini AI provider client using @google/genai SDK.
- * Adheres strictly to Agent.md §6, §7, and §10.
+ * Google Gemini through the official @google/genai SDK. The SDK sends the key in its own header,
+ * which a plain fetch would repeat after a redirect to another site, so it gets the guarded fetch.
  * Zero vscode imports allowed.
  */
 
+import { AuthError, DomainRefusalError, SolanaPilotError } from "../../core/errors";
+import { guardedFetch } from "../../security/urlGuard";
+import { defaultModel, PROVIDERS } from "../models";
 import type { LlmClient, LlmRequest, LlmResult } from "../types";
-import type { SolanaPilotConfig } from "../../core/config";
-import {
-  AuthError,
-  DomainRefusalError,
-  ParseFailureError,
-  ProviderError,
-  ProviderRateLimitedError,
-  ProviderTimeoutError,
-  SolanaPilotError,
-  classify,
-} from "../../core/errors";
+import { splitSystem } from "./anthropic";
+import { cutOffError, DEFAULT_MAX_TOKENS, httpError, requireText, toProviderError } from "./http";
 
-interface GeminiCandidate {
-  finishReason?: string;
+const LABEL = PROVIDERS.gemini.label;
+const REFUSED = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII"]);
+
+/** Loaded on first use: the SDK is an ES module and slows down the start of the extension. */
+async function loadSdk() {
+  return (await import("@google/genai")).GoogleGenAI;
 }
-
-interface GeminiPromptFeedback {
-  blockReason?: string;
-}
-
-interface GeminiUsageMetadata {
-  promptTokenCount?: number;
-  candidatesTokenCount?: number;
-  totalTokenCount?: number;
-}
-
-interface GeminiGenerateContentResponse {
-  text?: string;
-  candidates?: GeminiCandidate[];
-  promptFeedback?: GeminiPromptFeedback;
-  usageMetadata?: GeminiUsageMetadata;
-}
-
-interface GeminiModels {
-  generateContent(params: {
-    model: string;
-    contents: unknown[];
-    config?: Record<string, unknown>;
-  }): Promise<GeminiGenerateContentResponse>;
-}
-
-interface GoogleGenAIInstance {
-  models: GeminiModels;
-}
-
-type GoogleGenAIConstructor = new (opts: {
-  apiKey: string;
-  httpOptions?: { fetch?: typeof fetch };
-}) => GoogleGenAIInstance;
-
-let genAiConstructor: GoogleGenAIConstructor | undefined;
-
-async function getGoogleGenAI(): Promise<GoogleGenAIConstructor> {
-  if (!genAiConstructor) {
-    const mod = await import("@google/genai");
-    genAiConstructor = mod.GoogleGenAI as unknown as GoogleGenAIConstructor;
-  }
-  return genAiConstructor;
-}
+type Sdk = InstanceType<Awaited<ReturnType<typeof loadSdk>>>;
 
 export interface GeminiClientOptions {
   apiKey: string;
-  config?: SolanaPilotConfig;
   defaultModel?: string;
   fetchFn?: typeof fetch;
 }
 
 export class GeminiClient implements LlmClient {
   public readonly id = "gemini" as const;
-  private readonly apiKey: string;
-  private readonly defaultModel: string;
-  private readonly fetchFn?: typeof fetch;
-  private aiInstance?: GoogleGenAIInstance;
+  private readonly model: string;
+  private sdk?: Sdk;
 
-  constructor(options: GeminiClientOptions) {
-    if (!options.apiKey || options.apiKey.trim().length === 0) {
-      throw new AuthError("Gemini API key is missing or empty");
-    }
-    this.apiKey = options.apiKey;
-    this.defaultModel =
-      options.defaultModel ?? options.config?.model ?? "gemini-2.0-flash";
-    this.fetchFn = options.fetchFn;
-  }
-
-  private async getAi(): Promise<GoogleGenAIInstance> {
-    if (!this.aiInstance) {
-      const GoogleGenAI = await getGoogleGenAI();
-      this.aiInstance = new GoogleGenAI({
-        apiKey: this.apiKey,
-        httpOptions: this.fetchFn ? { fetch: this.fetchFn } : undefined,
-      });
-    }
-    return this.aiInstance;
+  constructor(private readonly options: GeminiClientOptions) {
+    if (!options.apiKey?.trim()) throw new AuthError("The Gemini API key is missing or empty.");
+    this.model = options.defaultModel ?? defaultModel("gemini");
   }
 
   public async generate(req: LlmRequest): Promise<LlmResult> {
-    const model = req.model ?? this.defaultModel;
-
-    // Filter out system message and format messages for contents
-    const contents = req.messages
-      .filter((m) => m.role !== "system")
-      .map((m) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      }));
-
-    // System instruction from request or system message
-    const systemInstruction =
-      req.system ?? req.messages.find((m) => m.role === "system")?.content;
-
-    const genConfig: Record<string, unknown> = {};
-    if (systemInstruction) {
-      genConfig.systemInstruction = systemInstruction;
-    }
-    if (req.jsonMode) {
-      genConfig.responseMimeType = "application/json";
-    }
-    if (req.temperature !== undefined) {
-      genConfig.temperature = req.temperature;
-    }
-    if (req.maxTokens !== undefined) {
-      genConfig.maxOutputTokens = req.maxTokens;
-    }
-    if (req.signal) {
-      // GenerateContentConfig.abortSignal (@google/genai): lets timeout and "Cancel run" stop the request.
-      genConfig.abortSignal = req.signal;
-    }
-
+    const { system, messages } = splitSystem(req);
     try {
-      const ai = await this.getAi();
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: genConfig,
+      const sdk = await this.getSdk();
+      const response = await sdk.models.generateContent({
+        model: this.model,
+        contents: messages.map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        })),
+        config: {
+          systemInstruction: system,
+          responseMimeType: req.jsonMode ? "application/json" : undefined,
+          temperature: req.temperature,
+          maxOutputTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+          abortSignal: req.signal,
+        },
       });
 
-      // Check for safety finish reason
-      const candidate = response.candidates?.[0];
-      if (candidate?.finishReason === "SAFETY") {
-        throw new DomainRefusalError(
-          "Gemini generation was blocked by safety policy"
-        );
+      const finishReason = String(response.candidates?.[0]?.finishReason ?? "");
+      if (response.promptFeedback?.blockReason || REFUSED.has(finishReason)) {
+        throw new DomainRefusalError(`${LABEL} declined this request. Change the wording and try again.`);
       }
-
-      if (response.promptFeedback?.blockReason) {
-        throw new DomainRefusalError(
-          `Gemini prompt blocked by safety policy: ${response.promptFeedback.blockReason}`
-        );
-      }
-
-      const text = response.text;
-      if (!text || text.trim().length === 0) {
-        throw new ParseFailureError("Gemini returned an empty response");
-      }
-
-      const usageMetadata = response.usageMetadata;
-      const usage = usageMetadata
-        ? {
-            promptTokens: usageMetadata.promptTokenCount ?? 0,
-            completionTokens: usageMetadata.candidatesTokenCount ?? 0,
-            totalTokens: usageMetadata.totalTokenCount ?? 0,
-          }
-        : undefined;
-
+      if (finishReason === "MAX_TOKENS") throw cutOffError(LABEL);
+      const usage = response.usageMetadata;
       return {
-        text,
-        provider: "gemini",
-        model,
-        usage,
+        text: requireText(LABEL, response.text),
+        provider: this.id,
+        model: this.model,
+        usage: usage && {
+          promptTokens: usage.promptTokenCount ?? 0,
+          completionTokens: usage.candidatesTokenCount ?? 0,
+          totalTokens: usage.totalTokenCount ?? 0,
+        },
       };
     } catch (err: unknown) {
       throw this.mapError(err);
     }
   }
 
-  public async healthCheck(): Promise<void> {
-    await this.generate({
-      messages: [{ role: "user", content: "ping" }],
-      maxTokens: 5,
-    });
+  public async healthCheck(signal?: AbortSignal): Promise<void> {
+    try {
+      const sdk = await this.getSdk();
+      await sdk.models.get({ model: this.model, config: { abortSignal: signal } });
+    } catch (err: unknown) {
+      throw this.mapError(err);
+    }
+  }
+
+  private async getSdk(): Promise<Sdk> {
+    if (!this.sdk) {
+      const GoogleGenAI = await loadSdk();
+      const fetchFn = this.options.fetchFn;
+      const guarded = ((input: string | URL | Request, init?: RequestInit) =>
+        guardedFetch(input, init, { fetchFn })) as typeof fetch;
+      this.sdk = new GoogleGenAI({ apiKey: this.options.apiKey.trim(), httpOptions: { fetch: guarded } });
+    }
+    return this.sdk;
   }
 
   private mapError(err: unknown): SolanaPilotError {
-    if (err instanceof SolanaPilotError) {
-      return err;
+    if (err instanceof SolanaPilotError) return err;
+    const status = (err as { status?: number })?.status;
+    const message = String((err as Error)?.message ?? err);
+    // Google answers a wrong key with 400, not 401.
+    if (/API_KEY_INVALID|UNAUTHENTICATED|api key not valid|invalid api key/i.test(message)) {
+      return new AuthError(`${LABEL} did not accept the API key.`, err);
     }
-
-    const errObj = err as {
-      status?: number;
-      statusCode?: number;
-      name?: string;
-      message?: string;
-    };
-    const status = errObj?.status ?? errObj?.statusCode;
-    const msg = String(errObj?.message ?? err);
-    const name = errObj?.name ?? "";
-
-    if (
-      status === 401 ||
-      /API_KEY_INVALID|UNAUTHENTICATED|invalid api key/i.test(msg)
-    ) {
-      return new AuthError(
-        "Invalid Gemini API key or unauthorized request",
-        err
-      );
-    }
-
-    if (
-      status === 429 ||
-      /RESOURCE_EXHAUSTED|rate limit|quota exceeded/i.test(msg)
-    ) {
-      return new ProviderRateLimitedError("Gemini API rate limit exceeded", err);
-    }
-
-    if (
-      status === 503 ||
-      status === 500 ||
-      /UNAVAILABLE|internal server error|overloaded/i.test(msg)
-    ) {
-      return new ProviderError("Gemini service is currently unavailable", true, err);
-    }
-
-    if (
-      name === "AbortError" ||
-      /abort|timed? out|deadline exceeded/i.test(msg)
-    ) {
-      return new ProviderTimeoutError("Gemini request timed out", err);
-    }
-
-    if (/SAFETY|blocked by safety/i.test(msg)) {
-      return new DomainRefusalError("Gemini blocked generation for safety", err);
-    }
-
-    return classify(err);
+    if (typeof status === "number") return httpError(LABEL, this.model, status, message);
+    return toProviderError(LABEL, err);
   }
 }

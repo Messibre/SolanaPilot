@@ -43,7 +43,7 @@ describe("ai/providers/mock - MockLlmClient", () => {
     expect(mock.getLastCall()).toBeUndefined();
 
     await mock.generate({
-      model: "gemini-2.0-flash",
+      temperature: 0.3,
       messages: [
         { role: "system", content: "sys" },
         { role: "user", content: "hello world" },
@@ -54,7 +54,7 @@ describe("ai/providers/mock - MockLlmClient", () => {
     expect(mock.getCallCount()).toBe(1);
     const lastCall = mock.getLastCall();
     expect(lastCall).toBeDefined();
-    expect(lastCall?.model).toBe("gemini-2.0-flash");
+    expect(lastCall?.temperature).toBe(0.3);
     expect(lastCall?.jsonMode).toBe(true);
     expect(lastCall?.messages).toHaveLength(2);
 
