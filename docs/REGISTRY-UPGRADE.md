@@ -6,6 +6,9 @@ This guide upgrades the registry program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQT
 
 ## Before you start
 
+**Merge this branch only when you are ready to upgrade.** People install the extension from `main` (README), so from the merge until the upgrade
+nobody with a new copy can register a program. Their deploy still works, and the panel says why. Do the steps 1 to 6 on the branch, merge, and upgrade at once.
+
 **Merge `fix/safety` to `main` first.** Until that branch is on `main`, the old workflow there upgrades devnet by itself after a push that touches
 `programs/`, `idl/` or `tests/`. The workflow on this branch upgrades only when you start it by hand (Actions, "Registry program (build, deploy to devnet)", "Run workflow", branch `main`).
 
@@ -153,12 +156,13 @@ Old and new clients do not work with both programs.
 | Old client updates or logs a deployment | Works | Fails with `AccountNotEnoughKeys` |
 | New client registers | Fails | Works |
 | New client reclaims | Fails | Works |
+| New client logs a deployment | Not tested | Works |
 
 A failed call changes nothing in the registry.
 
 Release in this order:
 
-1. Get the new extension and the new explorer ready, but do not publish them.
+1. Raise `version` in `package.json`, so that people can tell the new extension from the old one. Get the extension and the explorer ready, but do not publish them. A merge to `main` publishes the source, and also the explorer if your host deploys `main` by itself.
 2. Upgrade the program (step 7) and check it (step 8).
 3. Publish the extension at once. Registration fails for users of the old extension until they update. The new extension says so when the registry is still the old one.
 4. Publish the explorer. It only reads the registry, and the account layout is the same, so the old explorer keeps working.
@@ -169,7 +173,13 @@ Choose one way.
 
 **With GitHub Actions.** Merge to `main`, then start the workflow by hand. It builds, tests, extends the program if needed, upgrades it and compares the bytes on devnet with the build. The key must be a secret of the environment `devnet` (see [go-live.md](release/go-live.md)).
 
-**By hand.** Check the URL in the command before you run it. It must be devnet.
+**By hand.** First check that the address is really devnet. The command must print `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`. If it prints anything else, stop.
+
+```bash
+solana genesis-hash --url "$RPC" --keypair "$AUTHORITY"
+```
+
+Then upgrade.
 
 ```bash
 solana program deploy target/deploy/solanapilot_registry.so --program-id "$REGISTRY" --upgrade-authority "$AUTHORITY" --keypair "$AUTHORITY" --url "$RPC"

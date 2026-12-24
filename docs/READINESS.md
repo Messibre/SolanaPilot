@@ -18,7 +18,7 @@ not. They are in the git history and no longer count.
 
 - **Real AI answers.** No key and no Ollama were available. Requests to Gemini, Anthropic, OpenAI, OpenRouter and Ollama are tested only against
   prepared answers. How often a real model writes a program that builds is unknown.
-- **Devnet.** It could not be reached from the test machine. Everything ran on a local validator with the same registry program.
+- **Devnet.** It could not be reached from the test machine. Everything ran on a local validator. The registry program of this branch is newer than the one on devnet, and nobody has put it there.
 - **Windows and macOS.** Windows runs in CI for the unit tests and the start of the extension, but that job has not run yet. The Solana tools need WSL there.
 - **GitHub Actions.** The workflows are written and checked for syntax, not run.
 - **GitHub sign-in** with a real GitHub app, and **real browser wallets** (Phantom, Solflare, Backpack).
