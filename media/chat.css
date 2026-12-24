@@ -1,26 +1,39 @@
-/* The SolanaPilot panel. Colors come from the user's VS Code theme. Purple marks actions only. */
+/* The SolanaPilot panel. Colors come from the user's VS Code theme. Only the accent is ours: it
+   marks what the user can act on. More in chat/path.css and chat/composer.css. */
 
-:root {
-  --bg: var(--vscode-editor-background, #1f1f1f);
-  --text: var(--vscode-editor-foreground, #cccccc);
+body {
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #181818));
+  --surface: var(--vscode-editor-background, #1f1f1f);
+  --text: var(--vscode-foreground, var(--vscode-editor-foreground, #cccccc));
   --muted: var(--vscode-descriptionForeground, #9d9d9d);
-  --line: var(--vscode-widget-border, #3c3c3c);
-  --field: var(--vscode-input-background, #313131);
-  --field-line: var(--vscode-input-border, #3c3c3c);
-  --raised: var(--vscode-editorWidget-background, #202020);
-  --link: var(--vscode-textLink-foreground, #4daafc);
+  --line: color-mix(in srgb, var(--text) 22%, transparent);
+  --control: color-mix(in srgb, var(--text) 60%, transparent);
+  --hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--text) 8%, transparent));
   --ok: var(--vscode-testing-iconPassed, #73c991);
   --bad: var(--vscode-errorForeground, #f85149);
   --warn: var(--vscode-editorWarning-foreground, #cca700);
   --mono: var(--vscode-editor-font-family, monospace);
-  --focus: var(--vscode-focusBorder, #0078d4);
-  --accent: #8a3fef;
-  --accent-hover: #7a2fdf;
-  --accent-text: #ffffff;
-  --gap: 12px;
+  --accent: #9945ff;
+  --accent-hover: #8a33f0;
+  --accent-fg: #ffffff;
+  --accent-text: #b794ff;
+  --focus: var(--accent);
+  --radius: 8px;
+  --small: 0.923em;
+  /* Where the marks sit, and where the text beside them starts. */
+  --gutter: 22px;
+}
+body.vscode-light { --accent: #7a22e0; --accent-hover: #6a17cc; --accent-text: #7a22e0; }
+body.vscode-high-contrast, body.vscode-high-contrast-light {
+  --line: var(--vscode-contrastBorder, currentColor);
+  --control: var(--vscode-contrastBorder, currentColor);
+  --hover: transparent;
+  --surface: var(--bg);
+  --accent: var(--vscode-focusBorder, currentColor);
+  --accent-text: var(--vscode-textLink-foreground, currentColor);
 }
 
-* { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
 body {
@@ -36,10 +49,11 @@ body {
   line-height: 1.5;
 }
 
-h2, h3, h4, p, ul, ol, dl, dd, figure, pre { margin: 0; padding: 0; }
-h2 { font-size: 1.25em; font-weight: 600; }
-h3, h4 { font-size: 1em; font-weight: 600; }
-pre, code { font-family: var(--mono); font-size: 0.95em; }
+h2, h3, h4, p, ul, ol, dl, dd, figure, pre, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h2 { font-size: 1.23em; font-weight: 600; line-height: 1.3; }
+h3, h4, strong { font-size: 1em; font-weight: 600; }
+pre, code { font-family: var(--mono); font-size: 0.96em; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
@@ -48,117 +62,65 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 
-/* Buttons */
+/* Buttons: one main button per view, everything else is quieter. */
 button {
-  font: inherit; color: var(--text); background: transparent; cursor: pointer;
-  border: 1px solid transparent; border-radius: 4px; padding: 4px 12px; min-height: 28px; text-align: center;
+  font: inherit; color: var(--text); background: transparent; cursor: pointer; text-align: center;
+  border: 1px solid transparent; border-radius: var(--radius); padding: 3px 12px; min-height: 28px;
 }
 button:disabled { opacity: 0.5; cursor: default; }
-.primary { background: var(--accent); color: var(--accent-text); }
+.primary { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
-.secondary, .choice, .danger { border-color: var(--vscode-contrastBorder, var(--muted)); }
+.secondary, .danger { border-color: var(--control); }
 .danger { color: var(--bad); }
-.quiet { color: var(--muted); padding-inline: 8px; }
-.quiet:hover, .secondary:hover, .choice:hover { background: var(--raised); color: var(--text); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.actions:empty { display: none; }
+.secondary:hover, .danger:hover { background: var(--hover); }
+.link { color: var(--accent-text); border: 0; padding: 2px 0; min-height: 24px; text-align: left; border-radius: 4px; }
+.link:hover { text-decoration: underline; }
+.answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.vscode-high-contrast .primary, .vscode-high-contrast-light .primary {
+  background: var(--vscode-button-background, transparent);
+  color: var(--vscode-button-foreground, var(--text));
+  border-color: var(--vscode-contrastBorder, currentColor);
+  text-decoration: underline;
+}
 
-/* Feed */
-.feed { flex: 1; overflow-y: auto; padding: 16px; outline: none; }
-.log { display: flex; flex-direction: column; gap: 16px; }
-.welcome, .setup { margin-bottom: 24px; max-width: 60ch; }
-.welcome p { color: var(--muted); margin: 4px 0 12px; }
-.examples { list-style: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.example { color: var(--link); text-align: left; padding-inline: 0; }
-.example:hover { text-decoration: underline; }
-.user-message { align-self: flex-end; max-width: 85%; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
-.answer { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; max-width: 75ch; }
-.answer ul { padding-left: 20px; }
-.notice { color: var(--muted); }
-.code { border: 1px solid var(--line); border-radius: 4px; }
-.code figcaption { display: flex; align-items: center; gap: 4px; color: var(--muted); border-bottom: 1px solid var(--line); padding-left: 8px; }
+details > summary { cursor: pointer; color: var(--muted); width: fit-content; min-height: 24px; border-radius: 4px; }
+summary:hover { color: var(--text); }
+
+/* The scrolling part */
+.feed { flex: 1; overflow-y: auto; padding: 16px 14px 20px; outline: none; scroll-padding-block: 12px 56px; }
+.log { display: flex; flex-direction: column; gap: 16px; overflow-wrap: anywhere; }
+.setup, .welcome { max-width: 60ch; }
+.setup h2 { margin-bottom: 16px; }
+.welcome > p { margin-top: 4px; }
+.ready { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; color: var(--muted); }
+.examples { margin-top: 8px; }
+.examples li { border-bottom: 1px solid var(--line); }
+.examples .link { width: 100%; padding: 6px 0; }
+#way { margin-top: 24px; }
+#way h3 { margin-bottom: 8px; }
+#way p { color: var(--muted); }
+#way strong { color: var(--text); }
+
+.user-message { font-size: 1.08em; font-weight: 600; white-space: pre-wrap; max-width: 70ch; }
+.user-message:not(:first-child) { border-top: 1px solid var(--line); padding-top: 16px; }
+.notice > * + * { margin-top: 8px; }
+
+/* Answers */
+.answer { display: flex; flex-direction: column; gap: 8px; max-width: 70ch; }
+.answer h3 { margin-top: 8px; }
+.answer ul { list-style: disc; padding-left: 18px; }
+.answer ol { list-style: decimal; padding-left: 22px; }
+.answer li + li { margin-top: 4px; }
+.answer :not(pre) > code { background: var(--hover); border-radius: 4px; padding: 0 3px; }
+.code { border: 1px solid var(--line); border-radius: var(--radius); }
+.code figcaption { display: flex; align-items: center; gap: 12px; color: var(--muted); border-bottom: 1px solid var(--line); padding: 2px 10px; }
 .code figcaption span { flex: 1; }
-.code pre { padding: 8px; max-height: 400px; overflow: auto; }
+.code pre { padding: 8px 10px; max-height: 400px; overflow: auto; }
 
-/* Setup */
-.setup-steps { list-style: none; margin-top: 12px; }
-.setup-steps > li { position: relative; padding: 0 0 16px 24px; }
-.setup-steps > li::before { content: ""; position: absolute; left: 0; top: 5px; width: 10px; height: 10px; border: 2px solid var(--muted); border-radius: 50%; }
-.setup-steps > li.done::before { background: var(--ok); border-color: var(--ok); }
-.setup-steps p, .tools { color: var(--muted); }
-.tools { list-style: none; }
-.choice.chosen { border-color: var(--accent); }
-
-/* A run is a path: every step hangs on one line, in the order it happens. */
-.run { list-style: none; }
-.step { position: relative; padding: 0 0 16px 24px; }
-.step::after { content: ""; position: absolute; left: 6px; top: 20px; bottom: -4px; width: 2px; background: var(--line); }
-.step:last-child::after { display: none; }
-.step-state { position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border: 2px solid var(--muted); border-radius: 50%; background: var(--bg); }
-.step.done .step-state { background: var(--ok); border-color: var(--ok); }
-.step.failed .step-state { background: var(--bad); border-color: var(--bad); border-radius: 2px; }
-.step.skipped .step-state, .step.cancelled .step-state { border-style: dashed; }
-.step.running .step-state { border-color: var(--text); border-right-color: transparent; animation: turn 1s linear infinite; }
-@keyframes turn { to { transform: rotate(360deg); } }
-.step-head { display: flex; flex-wrap: wrap; column-gap: 8px; }
-.step-text { color: var(--muted); overflow-wrap: anywhere; }
-.step-body { display: flex; flex-direction: column; gap: 8px; }
-.step-body:not(:empty) { margin-top: 4px; }
-.step-body ul { padding-left: 18px; }
-details > summary { cursor: pointer; color: var(--muted); width: fit-content; }
-.output pre { max-height: 240px; overflow: auto; background: var(--raised); border: 1px solid var(--line); padding: 8px; margin-top: 4px; }
-.note { border-left: 2px solid var(--warn); padding-left: 8px; }
-
-.approval { border: 1px solid var(--vscode-contrastBorder, var(--muted)); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--raised); }
-.approval h4:focus { outline: none; }
-.approval.closed { border-color: var(--line); background: transparent; }
-.answered { color: var(--muted); }
-.warning { color: var(--bad); font-weight: 600; }
-.step-body .file-list { list-style: none; padding: 0; }
-.file-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; padding: 2px 0; border-top: 1px solid var(--line); }
-.file { font-family: var(--mono); color: var(--link); text-align: left; padding-inline: 0; overflow-wrap: anywhere; min-height: 24px; }
-.file:hover { text-decoration: underline; }
-.change { display: flex; gap: 8px; color: var(--muted); white-space: nowrap; }
-.added { color: var(--ok); }
-.removed { color: var(--bad); }
-.file-warning { flex-basis: 100%; color: var(--muted); }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
-.facts dt { color: var(--muted); }
-.facts dd { overflow-wrap: anywhere; }
-@media (max-width: 380px) {
-  .facts { grid-template-columns: 1fr; }
-  .facts dd { margin-bottom: 4px; }
+/* With forced colors, borders are all that is left of a fill. */
+@media (forced-colors: active) {
+  .primary { border-color: currentColor; }
+  .toggle::before { forced-color-adjust: none; }
 }
 
-.step-body .test-list { list-style: none; padding: 0; }
-.passed .mark { color: var(--ok); }
-.failed .mark { color: var(--bad); font-weight: 600; }
-.step-body .findings { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.finding { border-left: 2px solid var(--muted); padding-left: 8px; }
-.finding.high { border-color: var(--bad); }
-.finding.medium { border-color: var(--warn); }
-.where { color: var(--muted); font-family: var(--mono); }
-.result { border-top: 1px solid var(--line); padding-top: 12px; }
-.result-text { font-weight: 600; margin-bottom: 8px; }
-.error { border-left: 3px solid var(--bad); padding: 4px 0 4px 12px; overflow-wrap: anywhere; }
-
-/* Composer */
-.composer { border-top: 1px solid var(--line); padding: 8px 16px 12px; background: var(--bg); }
-.status { min-height: 1.5em; color: var(--muted); }
-textarea { width: 100%; resize: vertical; min-height: 48px; max-height: 40vh; font: inherit; color: var(--vscode-input-foreground, var(--text)); background: var(--field); border: 1px solid var(--field-line); border-radius: 4px; padding: 8px; }
-textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); }
-.composer-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.modes { display: flex; border: 0; margin: 0 auto 0 0; padding: 0; gap: 12px; }
-.modes label { display: flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; }
-.modes input { accent-color: var(--accent); margin: 0; }
-.ai { margin-top: 4px; }
-.ai summary { min-height: 24px; }
-.ai-fields { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin-top: 8px; }
-select { font: inherit; min-width: 0; min-height: 28px; color: var(--vscode-dropdown-foreground, var(--text)); background: var(--vscode-dropdown-background, var(--field)); border: 1px solid var(--vscode-dropdown-border, var(--field-line)); border-radius: 4px; }
-
-/* High contrast themes set their own button colors and borders. */
-.vscode-high-contrast .primary, .vscode-high-contrast-light .primary { background: var(--vscode-button-background, transparent); color: var(--vscode-button-foreground, var(--text)); border-color: var(--vscode-contrastBorder, currentColor); }
-
-@media (prefers-reduced-motion: reduce) {
-  .step.running .step-state { animation: none; border-right-color: var(--text); }
-}
+#feed, pre { scrollbar-width: thin; }

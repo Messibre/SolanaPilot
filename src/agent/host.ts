@@ -50,9 +50,19 @@ export type ApprovalKind = ApprovalRequest["kind"];
 export type RunStep = "plan" | "files" | "build" | "tests" | "review" | "deploy" | "register";
 export type StepStatus = "running" | "done" | "failed" | "skipped" | "cancelled";
 
+export type BuildStatus = "running" | "done" | "failed";
+
+export interface BuildProblem {
+  message: string;
+  /** File and line, when the compiler named them. */
+  where?: string;
+}
+
 export type RunEvent =
   | { type: "step"; step: RunStep; status: StepStatus; text: string }
   | { type: "plan"; plan: PlanOutput }
+  /** One try to build. A run has several when the first ones fail. */
+  | { type: "build"; attempt: number; status: BuildStatus; problems: BuildProblem[] }
   | { type: "filesWritten"; paths: string[] }
   | { type: "log"; step: RunStep; text: string }
   | { type: "tests"; report: TestReport }

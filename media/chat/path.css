@@ -1,0 +1,137 @@
+/* The path: a thin line with one mark per step. The shape of a mark says the state, the color
+   repeats it, and the words beside it say it again. Marks are drawn with borders, so they survive
+   forced colors. */
+
+.mark { display: block; flex: none; position: relative; width: 12px; height: 12px; border: 1.5px solid var(--control); border-radius: 50%; }
+.mark[data-state="running"] { border-color: var(--text); border-right-color: transparent; border-width: 2px; animation: turn 1.2s linear infinite; }
+.mark[data-state="waiting"] { border-color: var(--text); }
+.mark[data-state="waiting"]::after { content: ""; position: absolute; inset: 1px; border: 3px solid var(--accent); border-radius: 50%; }
+.mark[data-state="done"] { border: 6px solid var(--ok); }
+.mark[data-state="failed"] { border: 6px solid var(--bad); border-radius: 1px; }
+.mark[data-state="skipped"], .mark[data-state="cancelled"] { height: 2px; border-width: 0 0 2px; border-radius: 0; }
+.mark[data-state="point"] { width: 6px; height: 6px; border: 3px solid var(--muted); }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mark { animation: none !important; } }
+
+/* Steps */
+.step { position: relative; padding: 0 0 10px var(--gutter); }
+.step > .mark, .result > .mark { position: absolute; left: 0; top: 4px; }
+.step > .mark[data-state="skipped"], .step > .mark[data-state="cancelled"], .result > .mark[data-state="cancelled"] { top: 9px; }
+.step::before { content: ""; position: absolute; left: 5px; top: 20px; bottom: -1px; width: 1px; background: var(--line); }
+.step:last-child::before { display: none; }
+.run:has(+ .result) .step:last-child::before { display: block; bottom: -16px; }
+.step-head { display: flex; align-items: baseline; gap: 0 8px; position: relative; }
+.step-head h3 { flex: none; min-width: 58px; }
+.setup .step-head { display: grid; grid-template-columns: 1fr auto; }
+.setup .step-text { grid-row: 2; grid-column: 1 / -1; }
+.step-text { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.waiting > .step-head .step-text { color: var(--text); }
+.time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.toggle { border: 0; padding: 0; min-height: 0; font-weight: 600; text-align: left; }
+.toggle::after { content: ""; position: absolute; inset: -3px 0; border-radius: 4px; }
+.toggle:focus-visible { outline: none; }
+.toggle:focus-visible::after { outline: 2px solid var(--focus); }
+/* A small arrow at the end of the line says that there is more to see. */
+.step-head:has(.toggle) { padding-right: 18px; }
+.toggle::before { content: ""; position: absolute; right: 4px; top: 5px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.toggle[aria-expanded="false"]::before { transform: rotate(-45deg); top: 7px; }
+.step-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.hint { color: var(--muted); font-size: var(--small); }
+.step > .hint { margin-top: 4px; }
+.hint:empty { display: none; }
+.list-title { color: var(--muted); }
+
+/* What the steps made */
+.instructions > li + li { margin-top: 6px; }
+.instructions p { color: var(--muted); }
+.plain-list { margin-top: 4px; }
+.plain-list li + li { margin-top: 4px; }
+.note { color: var(--warn); }
+.marked-list { display: flex; flex-direction: column; gap: 8px; }
+.marked-list > li { position: relative; padding-left: 20px; }
+.marked-list > li > .mark { position: absolute; left: 0; top: 4px; }
+.marked-list > li > .mark[data-state="point"] { left: 3px; top: 7px; }
+.marked-list pre, .marked-list .advice { margin-top: 2px; }
+.marked-list .advice, .where { color: var(--muted); }
+.where { display: block; font-family: var(--mono); font-size: 0.96em; }
+
+/* Builds and the fixes between them */
+.tries { display: flex; flex-direction: column; gap: 10px; }
+.try { position: relative; padding-left: 20px; }
+.try > .mark { position: absolute; left: 0; top: 4px; }
+.try > .mark[data-state="skipped"], .try > .mark[data-state="cancelled"] { top: 9px; }
+.try .question { margin: 6px 0 0 -20px; }
+.try:only-child { padding-left: 0; }
+.try:only-child > .mark[data-state="running"], .try:only-child > .mark[data-state="running"] + .try-title,
+.try:only-child > .mark[data-state="done"], .try:only-child > .mark[data-state="done"] + .try-title { display: none; }
+.try:only-child:has(> .mark[data-state="failed"]) { padding-left: 20px; }
+.problems ul { margin: 2px 0 4px; }
+.problems li + li { margin-top: 6px; }
+.last-line { font-family: var(--mono); font-size: 0.92em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.last-line:empty, .last-line:has(+ [open]) { display: none; }
+.output pre { max-height: 240px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-top: 4px; }
+
+/* A question is the only thing in a box. After the answer the box is gone. */
+.question { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--control); border-radius: var(--radius); }
+.question h4:focus { outline: none; }
+.question.long .answers { position: sticky; bottom: -20px; margin: 0 -12px -12px; padding: 10px 12px 12px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+.question.closed { display: block; padding: 0; border: 0; background: none; color: var(--muted); }
+.question.closed > :not(h4, .answered, .file-list, .facts) { display: none; }
+.question.closed > h4, .answered { display: inline; margin-right: 4px; font-weight: 400; }
+.question.closed > .file-list, .question.closed > .facts { margin-top: 8px; }
+/* The line above already says that the fix was applied. */
+.try .question.closed > h4, .try .answered { display: none; }
+.warning { font-weight: 600; }
+.question > .warning, .file-warning { position: relative; padding-left: 18px; }
+.question > .warning::before, .file-warning::before { content: ""; position: absolute; left: 0; top: 0.3em; border: solid transparent; border-width: 0 6px 10px; border-bottom-color: var(--warn); }
+.question > .problems li { position: relative; padding-left: 18px; }
+.question > .problems li::before { content: ""; position: absolute; left: 2px; top: 6px; border: 4px solid var(--bad); }
+
+.file-list { display: flex; flex-direction: column; gap: 10px; }
+.folder { color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+.file-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.file { font-family: var(--mono); font-size: 0.96em; overflow-wrap: anywhere; text-align: left; }
+button.file { border: 0; color: var(--accent-text); padding: 1px 0; min-height: 24px; border-radius: 4px; }
+button.file:hover { text-decoration: underline; }
+.change { margin-left: auto; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.added { color: var(--ok); }
+.removed { color: var(--bad); margin-left: 6px; }
+.file-warning { font-size: var(--small); margin-bottom: 6px; }
+
+/* Facts, sums and addresses */
+.facts { display: flex; flex-direction: column; gap: 4px; }
+.fact.plain { display: grid; grid-template-columns: minmax(58px, auto) 1fr; gap: 0 12px; }
+.facts dt { color: var(--muted); }
+.facts dd { overflow-wrap: anywhere; }
+.fact.amount, .fact.total { display: flex; justify-content: space-between; gap: 12px; }
+.fact.amount dd, .fact.total dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fact.total { border-top: 1px solid var(--line); padding-top: 4px; margin-bottom: 6px; font-weight: 600; }
+.fact.total dt { color: inherit; }
+.fact.address, .fact.transaction { margin-top: 4px; }
+.address > span { margin-inline-end: 0.55ch; }
+.address { user-select: all; overflow-wrap: normal; }
+.transaction { user-select: all; }
+
+/* The end of the path */
+.result { position: relative; padding-left: var(--gutter); display: flex; flex-direction: column; gap: 8px; }
+.result h3 { font-size: 1.15em; line-height: 1.35; }
+.result .changed, .error-text { margin-top: 6px; }
+.plate { border-block: 1px solid var(--line); padding: 10px 0 6px; margin: 4px 0; }
+.plate-title { color: var(--muted); }
+.plate .address { display: block; font-size: 1.12em; line-height: 1.6; }
+.plate-actions { margin-top: 4px; }
+.next-steps { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.links { display: flex; flex-wrap: wrap; gap: 0 16px; }
+
+/* Setup */
+.setup .step { padding-bottom: 16px; }
+.setup .todo h3 { font-weight: 400; color: var(--muted); }
+.choices li { border-top: 1px solid var(--line); }
+.choices li:last-child { border-bottom: 1px solid var(--line); }
+.choice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; width: 100%; padding: 6px 4px; border-radius: 4px; text-align: left; }
+.choice:hover { background: var(--hover); }
+.choice-name { color: var(--accent-text); }
+.choice:hover .choice-name { text-decoration: underline; }
+.choice-note { color: var(--muted); }
+.problem { overflow-wrap: anywhere; }
+.command { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }

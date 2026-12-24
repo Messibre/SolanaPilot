@@ -42,6 +42,8 @@ export interface RunSummary {
   tests?: TestReport;
   review?: ReviewResult;
   deployed?: { programId: string; cluster: string; signature?: string };
+  /** true once the deploy command ran. With `deployed` missing, nobody knows what reached the network. */
+  deployStarted?: boolean;
   /** Without a signature the program was in the registry before this run. */
   registered?: { signature?: string; entryAddress: string };
   usage: BudgetUsage;
@@ -59,6 +61,7 @@ export interface RunState {
   review?: ReviewResult;
   reviewMissing: boolean;
   deployed?: RunSummary["deployed"];
+  deployStarted?: boolean;
   registered?: RunSummary["registered"];
   /** Extra sentence for the end of the summary, such as why nothing was deployed. */
   note?: string;
@@ -104,6 +107,12 @@ export function createContext(input: RunInput, client: LlmClient): RunContext {
 
 function throwIfCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new RunCancelledError();
+}
+
+/** The part that says what happened. The rest of the message explains it. */
+export function firstSentence(text: string): string {
+  const end = text.search(/[.!?]\s/);
+  return end === -1 ? text : text.slice(0, end + 1);
 }
 
 export function plural(count: number, one: string, many: string): string {

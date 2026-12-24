@@ -9,18 +9,29 @@ import type { ApprovalView, LabelValue } from "./protocol";
 type Content = Omit<ApprovalView, "type" | "id" | "kind" | "files" | "details" | "problems"> &
   Partial<Pick<ApprovalView, "details" | "problems">>;
 
+const TEST_WORDS = { passed: "Passed", failed: "Failed", "not run": "Not run" } as const;
+
+/** Money first, then who pays and what is sent. */
 function deployDetails(request: Extract<ApprovalRequest, { kind: "deploy" }>): LabelValue[] {
-  const { target, programId, programName, isUpgrade, balanceLamports, costLamports } = request.estimate;
+  const { target, programId, isUpgrade, balanceLamports, costLamports } = request.estimate;
   return [
-    { label: "Program", value: programName },
-    { label: "Address", value: programId },
-    { label: "Network", value: target.cluster === "devnet" ? "Solana devnet (test network, no real money)" : "Local validator on this computer" },
-    { label: "Wallet", value: target.walletAddress },
-    { label: "Balance", value: formatSol(balanceLamports) },
-    { label: isUpgrade ? "Cost of the upgrade, about" : "Cost, about", value: formatSol(costLamports) },
-    { label: "Balance after, about", value: formatSol(Math.max(0, balanceLamports - costLamports)) },
-    { label: "Tests", value: request.tests },
+    { label: "Balance", value: formatSol(balanceLamports), kind: "amount" },
+    { label: isUpgrade ? "Cost of the upgrade, about" : "Cost, about", value: formatSol(costLamports), kind: "amount" },
+    { label: "Balance after, about", value: formatSol(Math.max(0, balanceLamports - costLamports)), kind: "total" },
+    { label: "Network", value: target.cluster === "devnet" ? "Solana devnet, a public test network" : "Local validator on this computer" },
+    { label: "Tests", value: TEST_WORDS[request.tests] },
+    { label: "Wallet that pays", value: target.walletAddress, kind: "address" },
+    { label: "Program address", value: programId, kind: "address" },
   ];
+}
+
+const NO_REAL_MONEY = "It costs test SOL, which is free and is not real money.";
+
+/** Files that the build tools obey, so they matter more than the others. */
+function runWarning(files: FileChange[]): string | undefined {
+  const count = files.filter((file) => file.warning).length;
+  if (count === 0) return undefined;
+  return `${count === 1 ? "1 file decides" : `${count} files decide`} what runs on your computer. Look at ${count === 1 ? "it" : "them"} first.`;
 }
 
 function describe(request: ApprovalRequest): Content {
@@ -28,29 +39,31 @@ function describe(request: ApprovalRequest): Content {
     case "write":
       return {
         title: request.files.length === 1 ? "Write 1 file to your folder?" : `Write ${request.files.length} files to your folder?`,
-        text: "Nothing is written yet. Open a file to see the exact change.",
+        text: "Nothing is written yet. Click a file to see its exact change.",
+        warning: runWarning(request.files),
         approve: "Write files",
         decline: "Cancel",
       };
     case "fix":
       return {
         title: `Apply fix ${request.round} of ${request.maxRounds}?`,
-        text: "The program does not build yet. This change should fix these errors:",
-        problems: request.errors,
+        text: `This change should fix the ${request.errors.length === 1 ? "error" : "errors"} of the build above. Click a file to see it.`,
+        warning: runWarning(request.files),
         approve: "Apply and build again",
-        decline: "Stop",
+        decline: "Do not apply",
       };
     case "tests":
       return {
         title: "Write and run these tests?",
-        text: "The tests run on your computer, on a private local network with a throwaway wallet. Your own wallet is not used. The first time, npm downloads the test packages.",
+        text: "They run on your computer, on a private test network with a throwaway wallet. Your own wallet is not used. The first time, npm downloads the test packages.",
+        warning: runWarning(request.files),
         approve: "Write and run tests",
         decline: "Skip tests",
       };
     case "runCode":
       return {
         title: "Run AI-written code on this computer?",
-        text: `Building and testing ${request.programName} runs code that an AI wrote, with the same rights as you. Only go on if you looked at the files. SolanaPilot asks this once.`,
+        text: `Building and testing ${request.programName} runs code that an AI wrote. It can do everything on this computer that you can do. Go on only if you looked at the files. SolanaPilot asks this once.`,
         approve: "I understand, build it",
         decline: "Do not build",
       };
@@ -74,9 +87,9 @@ function describe(request: ApprovalRequest): Content {
         title: `Ask for ${request.sol} free test SOL?`,
         text: "Your wallet does not have enough test SOL for this deploy. Test SOL has no value.",
         details: [
-          { label: "Wallet", value: request.estimate.target.walletAddress },
-          { label: "Balance", value: formatSol(request.estimate.balanceLamports) },
-          { label: "Needed", value: formatSol(request.estimate.neededLamports) },
+          { label: "Balance", value: formatSol(request.estimate.balanceLamports), kind: "amount" },
+          { label: "Needed", value: formatSol(request.estimate.neededLamports), kind: "amount" },
+          { label: "Wallet", value: request.estimate.target.walletAddress, kind: "address" },
         ],
         approve: "Ask the faucet",
         decline: "Not now",
@@ -84,7 +97,7 @@ function describe(request: ApprovalRequest): Content {
     case "deploy":
       return {
         title: `${request.estimate.isUpgrade ? "Upgrade" : "Deploy"} ${request.estimate.programName} on ${request.estimate.target.cluster}?`,
-        text: "This sends transactions signed by your wallet. Anyone can see the program afterwards.",
+        text: `${NO_REAL_MONEY} Your wallet signs the transactions, and everyone on the network can see the program.`,
         details: deployDetails(request),
         approve: request.estimate.isUpgrade ? "Upgrade" : "Deploy",
         decline: "Not now",
@@ -93,12 +106,12 @@ function describe(request: ApprovalRequest): Content {
       const { offer } = request;
       return {
         title: offer.isUpdate ? "Record this deployment in the public registry?" : "Add it to the public registry?",
-        text: "The registry is a public list on Solana. Your wallet address, the name and the description are visible to everyone. Your deploy is finished either way.",
+        text: `The registry is a public list on Solana. Everyone can see your wallet address, the name and the description. ${NO_REAL_MONEY} Your deploy is finished either way.`,
         details: [
           { label: "Name", value: offer.name },
           ...(offer.isUpdate ? [] : [{ label: "Description", value: offer.description }]),
-          { label: "Registered by", value: offer.target.walletAddress },
-          { label: "Cost, about", value: formatSol(offer.costLamports) },
+          { label: "Cost, about", value: formatSol(offer.costLamports), kind: "amount" },
+          { label: "Registered by", value: offer.target.walletAddress, kind: "address" },
         ],
         approve: offer.isUpdate ? "Record it" : "Add to registry",
         decline: "Not now",

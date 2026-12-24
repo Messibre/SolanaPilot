@@ -37,11 +37,11 @@ export async function createFrontend(input: FrontendRunInput): Promise<string[]>
   if (files.length > 0) {
     const approved = await host.approve({ kind: "write", files }, signal);
     if (signal?.aborted) throw new RunCancelledError();
-    if (!approved) throw new DeclinedError("You did not approve the files. Nothing was written.");
+    if (!approved) throw new DeclinedError("You did not approve the files, so they were not written.");
     writeShownFiles(root, files);
   }
   const paths = files.map((file) => file.path);
   host.emit({ type: "filesWritten", paths });
-  host.emit({ type: "step", step: "files", status: "done", text: `Web app ready in the folder app` });
+  host.emit({ type: "step", step: "files", status: "done", text: `${paths.length} ${paths.length === 1 ? "file" : "files"} written to the folder app` });
   return paths;
 }

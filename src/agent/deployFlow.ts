@@ -56,7 +56,10 @@ export async function deployAndRegister(context: RunContext): Promise<void> {
     target,
     artifact,
     chain,
-    runner: context.services.runner,
+    runner: (...command) => {
+      state.deployStarted = true;
+      return context.services.runner(...command);
+    },
     cwd: context.root,
     signal: context.signal,
     onOutput: (text) => context.host.emit({ type: "log", step: "deploy", text }),
@@ -114,7 +117,7 @@ async function registerAfterDeploy(context: RunContext, target: DeployTarget): P
   } catch (err: unknown) {
     if (err instanceof RunCancelledError) throw err;
     const reason = redactString(classify(err).userMessage);
-    state.note = `It is not in the registry: ${reason} You can try again with "SolanaPilot: Register Program".`;
+    state.note = `It is not in the registry: ${reason} You can try again.`;
     context.step("register", "failed", reason);
   }
 }

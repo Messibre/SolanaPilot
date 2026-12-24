@@ -49,6 +49,8 @@ export async function openEditor(input: { folder: string; project: string; vsix:
       const row = page.locator(".quick-input-list .monaco-list-row", { hasText: title }).first();
       // Right after a trust change or a closed dialog, VS Code can swallow the first key press.
       await expect(async () => {
+        // A list that is already open does not show commands that arrived later.
+        await page.keyboard.press("Escape");
         await page.keyboard.press("F1");
         await page.locator(".quick-input-widget input").first().fill(`>${title}`, { timeout: 2000 });
         await row.click({ timeout: 5000 });

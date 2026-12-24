@@ -23,6 +23,7 @@ describe("chat/protocol - IncomingWebviewMessageSchema", () => {
       { type: "approval", id: "a-1", approved: true },
       { type: "viewDiff", id: "a-1", path: "programs/a/src/lib.rs" },
       { type: "action", action: "setKey" },
+      { type: "toolHelp", tool: "Anchor" },
     ]) {
       expect(parseIncomingWebviewMessage(valid)).toEqual(valid);
     }
@@ -31,6 +32,9 @@ describe("chat/protocol - IncomingWebviewMessageSchema", () => {
   it("only knows its own actions and needs a real yes or no", () => {
     for (const bad of [
       { type: "action", action: "workbench.action.terminal.new" },
+      { type: "action", action: "change" },
+      { type: "toolHelp", tool: "https://evil.example" },
+      { type: "toolHelp", tool: "Anchor", url: "https://evil.example" },
       { type: "approval", id: "a-1", approved: "yes" },
       { type: "approval", id: "a-1" },
       { type: "viewDiff", id: "", path: "x" },
