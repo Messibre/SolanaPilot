@@ -1,214 +1,119 @@
-/**
- * Unit tests for the Solana devnet deployment runner and devnet guard.
- * Tests fake process runner scenarios: devnet ok, mainnet refused, airdrop fail path, build fail path, Windows path with spaces.
- */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { PublicKey } from "@solana/web3.js";
+import { describe, expect, it, vi } from "vitest";
+import { ProviderError, ToolRefusedError } from "../core/errors";
+import type { ProcessRunner } from "../exec/types";
+import { OTHER_WALLET, tempFolder, WALLET } from "../test-support/fakeRun";
+import { createChain, parseProgramData } from "./chain";
+import { deployProgram, estimateDeploy, requestAirdrop } from "./deployRunner";
+import { assertGenesis, parseRpcUrl, PUBLIC_GENESIS, resolveDeployTarget } from "./target";
+import type { Chain, DeployTarget } from "./types";
 
-import { describe, it, expect } from "vitest";
-import { runDeploy } from "./deployRunner";
-import { assertDevnetRpcUrl } from "./devnetGuard";
-import type { ProcessRunner, ProcessResult } from "./types";
-import { ToolRefusedError } from "../core/errors";
+const target: DeployTarget = { cluster: "devnet", rpcUrl: "https://api.devnet.solana.com/", walletPath: "C:\\My Wallets\\dev wallet.json", walletAddress: WALLET };
+const chainWith = (part: Partial<Chain> = {}): Chain => ({
+  genesisHash: async () => PUBLIC_GENESIS.devnet,
+  balanceLamports: async () => 5_000_000_000,
+  rentLamports: async (bytes) => bytes * 10,
+  programState: async () => undefined,
+  ...part,
+});
 
-describe("devnetGuard - assertDevnetRpcUrl", () => {
-  it("allows devnet and localhost URLs", () => {
-    expect(() => assertDevnetRpcUrl("https://api.devnet.solana.com")).not.toThrow();
-    expect(() => assertDevnetRpcUrl("http://127.0.0.1:8899")).not.toThrow();
-    expect(() => assertDevnetRpcUrl("http://localhost:8899")).not.toThrow();
-    expect(() => assertDevnetRpcUrl("https://api.testnet.solana.com")).not.toThrow();
+describe("which network", () => {
+  it("knows a network by its genesis hash, not its name", () => {
+    expect(() => assertGenesis("devnet", PUBLIC_GENESIS.devnet)).not.toThrow();
+    expect(() => assertGenesis("localnet", "SomeLocalHash")).not.toThrow();
+    for (const [cluster, hash] of [
+      ["devnet", PUBLIC_GENESIS.mainnet], ["devnet", PUBLIC_GENESIS.testnet], ["devnet", "Unknown"],
+      ["localnet", PUBLIC_GENESIS.mainnet], ["localnet", PUBLIC_GENESIS.testnet], ["localnet", PUBLIC_GENESIS.devnet],
+    ] as const) {
+      expect(() => assertGenesis(cluster, hash)).toThrow(ToolRefusedError);
+    }
   });
 
-  it("strictly rejects mainnet URLs", () => {
-    expect(() => assertDevnetRpcUrl("https://api.mainnet-beta.solana.com")).toThrow(ToolRefusedError);
-    expect(() => assertDevnetRpcUrl("https://solana-mainnet.g.alchemy.com/v2/xyz")).toThrow(ToolRefusedError);
-    expect(() => assertDevnetRpcUrl("https://mainnet.helius-rpc.com/?api-key=123")).toThrow(ToolRefusedError);
+  it("refuses a mainnet server whose address contains the word devnet", async () => {
+    const runner = vi.fn();
+    const settings = { cluster: "devnet" as const, rpcUrl: "https://rpc.example.com/?x=devnet", walletPath: "" };
+    const createMainnet = () => chainWith({ genesisHash: async () => PUBLIC_GENESIS.mainnet });
+    await expect(resolveDeployTarget({ settings, runner, createChain: createMainnet, cwd: "." })).rejects.toThrow(/mainnet/);
+    expect(runner).not.toHaveBeenCalled();
   });
 
-  it("rejects non-devnet external URLs", () => {
-    expect(() => assertDevnetRpcUrl("https://custom-node.example.com")).toThrow(ToolRefusedError);
+  it("uses this computer only for localnet and https only for devnet", () => {
+    expect(parseRpcUrl({ cluster: "localnet", rpcUrl: "" })).toBe("http://127.0.0.1:8899/");
+    expect(parseRpcUrl({ cluster: "devnet", rpcUrl: "" })).toBe("https://api.devnet.solana.com/");
+    expect(() => parseRpcUrl({ cluster: "localnet", rpcUrl: "https://api.mainnet-beta.solana.com" })).toThrow(ToolRefusedError);
+    expect(() => parseRpcUrl({ cluster: "localnet", rpcUrl: "http://127.0.0.1.evil.com:8899" })).toThrow(ToolRefusedError);
+    expect(() => parseRpcUrl({ cluster: "devnet", rpcUrl: "http://api.devnet.solana.com" })).toThrow(ToolRefusedError);
+    expect(() => parseRpcUrl({ cluster: "devnet", rpcUrl: "https://me:secret@rpc.com" })).toThrow(/password/);
+  });
+
+  it("says that the network did not answer, without showing the key in the address", async () => {
+    const failing = (async () => Promise.reject(new Error("failed https://rpc.com/?api-key=topsecret123"))) as unknown as typeof fetch;
+    const error = await createChain("https://rpc.com/?api-key=topsecret123", failing).genesisHash().catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(String(error)).not.toContain("topsecret123");
   });
 });
 
-describe("deployRunner - runDeploy", () => {
-  it("succeeds on devnet happy path (devnet ok)", async () => {
-    const executedCalls: Array<{ file: string; args: string[]; cwd?: string }> = [];
+describe("before a deploy", () => {
+  const artifact = () => {
+    const soPath = path.join(tempFolder("my project"), "a.so");
+    fs.writeFileSync(soPath, "x".repeat(1000));
+    return { programName: "a", programId: OTHER_WALLET, soPath, keypairPath: "C:\\My Project\\a-keypair.json" };
+  };
 
-    const fakeRunner: ProcessRunner = async (file, args, options): Promise<ProcessResult> => {
-      executedCalls.push({ file, args, cwd: options.cwd });
-
-      if (file === "solana" && args[0] === "config" && args[1] === "get") {
-        return {
-          exitCode: 0,
-          stdout: "Config File: ...\nRPC URL: https://api.devnet.solana.com\nWebSocket URL: ...",
-          stderr: "",
-        };
-      }
-      if (file === "solana" && args[0] === "balance") {
-        return { exitCode: 0, stdout: "5.5 SOL", stderr: "" };
-      }
-      if (file === "anchor" && args[0] === "build") {
-        return { exitCode: 0, stdout: "Anchor build completed", stderr: "" };
-      }
-      if (file === "anchor" && args[0] === "deploy") {
-        return {
-          exitCode: 0,
-          stdout: "Deploying cluster: https://api.devnet.solana.com\nProgram Id: 4Nd1mBQtrMJVYVfKf2PJy9NZzqD3ChLQ8rGoUibpmwaZ\nSignature: 5VERv8NMvzbJMEdV8xazVUieY2AW5y5HziSrq7UVspDvpDJaGHSrxLjnK87HGqYv62ag",
-          stderr: "",
-        };
-      }
-      return { exitCode: 0, stdout: "", stderr: "" };
-    };
-
-    const result = await runDeploy({
-      workspaceRoot: "/workspace/my_vault",
-      runner: fakeRunner,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.step).toBe("deploy");
-    expect(result.programId).toBe("4Nd1mBQtrMJVYVfKf2PJy9NZzqD3ChLQ8rGoUibpmwaZ");
-    expect(result.signature).toBeDefined();
-
-    // Verify correct command execution order and absence of shell joining
-    expect(executedCalls.map((c) => `${c.file} ${c.args.join(" ")}`)).toEqual([
-      "solana config get",
-      "solana balance",
-      "anchor build",
-      "anchor deploy",
-    ]);
+  it("counts storage and fees for a first deploy, and only fees for an upgrade", async () => {
+    const first = await estimateDeploy(chainWith(), target, artifact());
+    const again = await estimateDeploy(chainWith({ programState: async () => ({ upgradeAuthority: WALLET }) }), target, artifact());
+    expect(first.costLamports).toBe((45 + 1000) * 10 + 36 * 10 + 4 * 5000);
+    expect(again).toMatchObject({ isUpgrade: true, costLamports: 4 * 5000, neededLamports: first.neededLamports });
   });
 
-  it("strictly refuses execution when RPC URL targets mainnet (mainnet refused)", async () => {
-    const executedCalls: Array<{ file: string; args: string[] }> = [];
-
-    const fakeRunner: ProcessRunner = async (file, args): Promise<ProcessResult> => {
-      executedCalls.push({ file, args });
-      if (file === "solana" && args[0] === "config" && args[1] === "get") {
-        return {
-          exitCode: 0,
-          stdout: "RPC URL: https://api.mainnet-beta.solana.com",
-          stderr: "",
-        };
-      }
-      return { exitCode: 0, stdout: "", stderr: "" };
-    };
-
-    const result = await runDeploy({
-      workspaceRoot: "/workspace/my_vault",
-      runner: fakeRunner,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.step).toBe("config_check");
-    expect(result.error).toContain("Mainnet target is strictly prohibited");
-
-    // Must NEVER execute balance, airdrop, build, or deploy on mainnet!
-    expect(executedCalls.length).toBe(1);
-    expect(executedCalls[0].args).toEqual(["config", "get"]);
+  it.each([null, OTHER_WALLET])("refuses a program this wallet cannot upgrade (%s)", async (upgradeAuthority) => {
+    await expect(estimateDeploy(chainWith({ programState: async () => ({ upgradeAuthority }) }), target, artifact())).rejects.toThrow(ToolRefusedError);
   });
 
-  it("handles airdrop failure when balance is low and retries fail (airdrop fail path)", async () => {
-    const executedCalls: Array<{ file: string; args: string[] }> = [];
-
-    const fakeRunner: ProcessRunner = async (file, args): Promise<ProcessResult> => {
-      executedCalls.push({ file, args });
-
-      if (file === "solana" && args[0] === "config") {
-        return { exitCode: 0, stdout: "RPC URL: https://api.devnet.solana.com", stderr: "" };
-      }
-      if (file === "solana" && args[0] === "balance") {
-        return { exitCode: 0, stdout: "0.1 SOL", stderr: "" }; // Low balance triggers airdrop
-      }
-      if (file === "solana" && args[0] === "airdrop") {
-        return { exitCode: 1, stdout: "", stderr: "Error: 429 Too Many Requests (rate limited)" };
-      }
-      return { exitCode: 0, stdout: "", stderr: "" };
+  it("passes paths with spaces as one argument and gives the CLI a private config", async () => {
+    let config = "";
+    let mode = 0;
+    const runner: ProcessRunner = async (_file, args) => {
+      const file = args[args.indexOf("--config") + 1];
+      config = fs.readFileSync(file, "utf8");
+      mode = fs.statSync(file).mode & 0o777;
+      expect(args).toContain("C:\\My Project\\a-keypair.json");
+      expect(args).toContain(target.walletPath);
+      return { exitCode: 0, stdout: JSON.stringify({ programId: OTHER_WALLET, signature: "s" }), stderr: "" };
     };
-
-    const result = await runDeploy({
-      workspaceRoot: "/workspace/my_vault",
-      runner: fakeRunner,
-      maxAirdropRetries: 2,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.step).toBe("airdrop");
-    expect(result.error).toContain("Airdrop failed after 3 attempts");
-
-    // Build and deploy must NOT be invoked when airdrop fails
-    expect(executedCalls.some((c) => c.file === "anchor")).toBe(false);
+    const chain = chainWith({ programState: async () => ({ upgradeAuthority: WALLET }) });
+    await deployProgram({ target, artifact: artifact(), chain, runner, cwd: "." });
+    expect(config).toContain('json_rpc_url: "https://api.devnet.solana.com/"');
+    expect(config).not.toContain("mainnet");
+    if (process.platform !== "win32") expect(mode).toBe(0o600);
   });
 
-  it("stops and reports error when build fails (build fail path)", async () => {
-    const executedCalls: Array<{ file: string; args: string[] }> = [];
-
-    const fakeRunner: ProcessRunner = async (file, args): Promise<ProcessResult> => {
-      executedCalls.push({ file, args });
-
-      if (file === "solana" && args[0] === "config") {
-        return { exitCode: 0, stdout: "RPC URL: https://api.devnet.solana.com", stderr: "" };
-      }
-      if (file === "solana" && args[0] === "balance") {
-        return { exitCode: 0, stdout: "10.0 SOL", stderr: "" };
-      }
-      if (file === "anchor" && args[0] === "build") {
-        return { exitCode: 1, stdout: "", stderr: "error[E0425]: cannot find value `foo` in this scope" };
-      }
-      return { exitCode: 0, stdout: "", stderr: "" };
-    };
-
-    const result = await runDeploy({
-      workspaceRoot: "/workspace/my_vault",
-      runner: fakeRunner,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.step).toBe("build");
-    expect(result.error).toContain("cannot find value `foo`");
-
-    // Deploy must NOT be called when build fails
-    expect(executedCalls.some((c) => c.args[0] === "deploy")).toBe(false);
+  it("does not ask for an airdrop on a wrong network", async () => {
+    const runner = vi.fn();
+    const chain = chainWith({ genesisHash: async () => PUBLIC_GENESIS.mainnet });
+    await expect(requestAirdrop({ target, chain, runner, cwd: "." }, 2)).rejects.toThrow(ToolRefusedError);
+    expect(runner).not.toHaveBeenCalled();
   });
+});
 
-  it("handles Windows paths with spaces cleanly without shell quoting errors", async () => {
-    const windowsPath = "C:\\Users\\John Doe\\Workspace With Spaces\\my vault";
-    const cwdRecords: string[] = [];
-
-    const fakeRunner: ProcessRunner = async (file, args, options): Promise<ProcessResult> => {
-      if (options.cwd) {
-        cwdRecords.push(options.cwd);
-      }
-      if (file === "solana" && args[0] === "config") {
-        return { exitCode: 0, stdout: "RPC URL: http://localhost:8899", stderr: "" };
-      }
-      if (file === "solana" && args[0] === "balance") {
-        return { exitCode: 0, stdout: "20.0 SOL", stderr: "" };
-      }
-      if (file === "anchor" && args[0] === "build") {
-        return { exitCode: 0, stdout: "Build finished", stderr: "" };
-      }
-      if (file === "anchor" && args[0] === "deploy") {
-        return {
-          exitCode: 0,
-          stdout: "Program Id: 11111111111111111111111111111111",
-          stderr: "",
-        };
-      }
-      return { exitCode: 0, stdout: "", stderr: "" };
-    };
-
-    const result = await runDeploy({
-      workspaceRoot: windowsPath,
-      runner: fakeRunner,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.step).toBe("deploy");
-    expect(result.programId).toBe("11111111111111111111111111111111");
-
-    // Every command received the exact uncorrupted Windows path with spaces
-    expect(cwdRecords.length).toBe(4);
-    for (const cwd of cwdRecords) {
-      expect(cwd).toBe(windowsPath);
+describe("reading ProgramData", () => {
+  const account = (tag: number, authority?: string) => {
+    const data = new Uint8Array(45);
+    data[0] = tag;
+    if (authority) {
+      data[12] = 1;
+      data.set(new PublicKey(authority).toBytes(), 13);
     }
+    return data;
+  };
+  it("finds the upgrade authority, a final program, and other accounts", () => {
+    expect(parseProgramData(account(3, WALLET))).toEqual({ upgradeAuthority: WALLET });
+    expect(parseProgramData(account(3))).toEqual({ upgradeAuthority: null });
+    expect(parseProgramData(account(2, WALLET))).toBeUndefined();
+    expect(parseProgramData(new Uint8Array(4))).toBeUndefined();
   });
 });
