@@ -111,7 +111,7 @@ jobs:
             package-lock.json
             web-explorer/package-lock.json
       - name: Anchor and the Solana tools
-        run: ./scripts/install-solana-tools.sh
+        run: scripts/install-solana-tools.sh "$HOME/solana-tools"
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
         working-directory: web-explorer

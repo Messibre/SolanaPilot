@@ -35,8 +35,12 @@ same rights as you. SolanaPilot shows every file first and asks once before it r
 | Requests to internal servers | Provider requests need https, refuse private addresses and do not follow redirects. Only Ollama and a custom server you mark as local may use this computer | `src/security/urlGuard.ts` | `urlGuard.test.ts` |
 | Secrets in logs and reports | Known key formats are removed before anything is logged, shown or saved | `src/security/redact.ts` | `redact.test.ts` |
 
-SolanaPilot reads secrets in two places only. The wallet file is opened by the `solana` command line tool, and
-the program keypair is created in `target/deploy/` and never shown or sent.
+SolanaPilot handles two private keys besides your API key. **Your wallet file** is given to the `solana` command line tool
+for a deploy, and is read by SolanaPilot itself to sign a registration, only after you agree (`src/registry/wallet.ts`). Its content is never logged,
+shown or sent, and errors do not quote it. **The program's keypair** is created in `target/deploy/` and never shown or sent.
+
+A registration counts as done only when the network confirmed it and the entry was read back with the expected values
+(`src/registry/client.ts`, `client.test.ts`).
 
 ## Web explorer
 

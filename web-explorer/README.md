@@ -1,27 +1,17 @@
-# SolanaPilot Web Explorer
+# SolanaPilot web explorer
 
-A fast, developer-friendly web explorer for browsing SolanaPilot registry programs, accounts, and deployments on Solana devnet.
+The website of the SolanaPilot registry: find programs that people registered from the VS Code extension on Solana devnet.
 
 ---
 
-## 1. Features
+## 1. What it does
 
-- **Dense Registry Table**: High-information density table displaying program names, 32-byte base58 addresses, creator authorities, deployment counts, and version tags.
-- **Theme Support**: First-class dark, light, and system theme modes following the 60/30/10 developer tool design system (WCAG AA compliant contrast).
-- **Dual Authentication (Auth.js v5)**:
-  - **Sign-In With Solana (SIWS)**: Cryptographic wallet sign-in with Phantom, Solflare, and Backpack using ed25519 signature checks (`tweetnacl`).
-  - **GitHub OAuth**: Developer sign-in for linking hackathon repos.
-- **Multi-Identity Account Linking**: Connect both a Solana wallet and GitHub profile to a single user account at `/profile`.
-- **Security by Default**:
-  - Route protection middleware for `/profile` and `/api/account/*`.
-  - Security headers: CSP `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
-  - Account changes accept small JSON bodies from this site only, checked with Zod.
-  - Rate limits for nonces, sign-in and account changes, per server instance.
-  - Details and tests: `docs/SECURITY.md`.
-- **Observability**:
-  - `/api/health`: Lightweight process liveness probe (HTTP 200).
-  - `/api/ready`: `ready` (200) or `not_ready` (503) for settings, database and Solana RPC. Cached for 10 seconds; the reason is in the server log.
-  - Automated smoke runner (`scripts/smoke.mjs`).
+- **Registry:** search and sort all registered programs. Names, descriptions and deployment numbers come from the person who registered a program. The site says so.
+- **My Programs:** sign in with a Solana wallet and see what it registered. GitHub can be linked to the same account.
+- **Network down:** the last good registry is shown with its time, or a message. It never shows examples as if they were real.
+- **Checks for the operator:** `/api/health` says that the server runs. `/api/ready` says `ready` or `not_ready` for settings, database and RPC. The reason is in the server log.
+
+How sign-in and accounts are protected: `docs/SECURITY.md`. How it is tested: `docs/TESTING.md`.
 
 ---
 

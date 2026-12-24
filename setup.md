@@ -233,7 +233,7 @@ linking, a real Phantom/Solflare/Backpack extension, and devnet data in the expl
 Then check by hand:
 - [ ] Web: open http://localhost:3000. Switch dark/light. Sign in with GitHub. Sign in with a wallet (Phantom on devnet). Open Profile.
 - [ ] Web: does the whitespace feel right? Is the Solana purple only on buttons/icons/focus? Tell the agent what to change.
-- [ ] Extension: press `F5` in VS Code (Extension Development Host). Run `SolanaPilot: Set API Key`, pick a provider, `Test Connection`, then run a generation on a small idea.
+- [ ] Extension: press `F5` in VS Code (Extension Development Host). Click the compass in the side bar, follow the three setup steps, then build a small idea.
 - [ ] Try Ollama if you installed it.
 - [ ] Try a bad input on purpose (empty prompt, giant prompt, wrong key). You should get clear messages, no crashes, no key in any message.
 
@@ -259,15 +259,15 @@ Then check by hand:
 ## 9. Package the extension (a `.vsix` file)
 
 ```bash
-npx @vscode/vsce package --no-dependencies
+npm run package
 ```
 This creates `solanapilot-<version>.vsix`. Install it to test:
 - VS Code: `code --install-extension solanapilot-<version>.vsix`
 - Antigravity (or Cursor, other VS Code forks): Extensions panel → `...` menu → **Install from VSIX…** (exact wording may differ)
 
-Open the `.vsix` check: `docs/release/vsix-report.md` (the agent wrote what's inside). Make sure no secrets or `web-explorer` are in it.
+To see what is inside: `npx vsce ls`. It must be the bundle, the panel's files, the icon and the texts, nothing else.
 
-**Before first publish, replace the placeholder** `"publisher": "solanapilot-dev"` in `package.json` with your **real** publisher ID (Section 10).
+**Before the first publish, check** that `"publisher": "messibre"` in `package.json` is **your** publisher ID (Section 10).
 
 ---
 
