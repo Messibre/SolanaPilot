@@ -49,7 +49,7 @@ export async function planAndWrite(context: RunContext): Promise<void> {
   state.programName = plan.programName;
   state.description = plan.description;
   context.host.emit({ type: "plan", plan });
-  context.step("plan", "done", `Planned ${plan.programName}`);
+  context.step("plan", "done", plan.programName);
 
   context.goTo("GENERATE");
   context.step("files", "running", "Writing the code");
@@ -88,7 +88,7 @@ function checkPlannedName(context: RunContext, plan: PlanOutput, existingName?: 
 
 export async function writeAfterApproval(context: RunContext, files: FileChange[], kind: "write" | "tests"): Promise<void> {
   if (files.length === 0) return;
-  if (!(await context.ask({ kind, files }))) throw new DeclinedError("You did not approve the files. Nothing was written.");
+  if (!(await context.ask({ kind, files }))) throw new DeclinedError("You did not approve the files, so they were not written.");
   writeFiles(context, files);
 }
 
@@ -98,8 +98,25 @@ export function writeFiles(context: RunContext, files: FileChange[]): void {
       throw new ToolCrashedError(`${file.path} changed while you were looking at the preview. Nothing was written. Run it again.`);
     }
   }
-  safeWriteFiles(context.root, files.map((file) => ({ path: file.path, content: file.after })));
-  const paths = files.map((file) => file.path);
-  context.state.filesWritten = [...new Set([...context.state.filesWritten, ...paths])];
-  context.host.emit({ type: "filesWritten", paths });
+  try {
+    safeWriteFiles(context.root, files.map((file) => ({ path: file.path, content: file.after })));
+  } catch (err: unknown) {
+    // A full disk can stop it halfway, and the user is told exactly what was written.
+    remember(context, files.filter((file) => isOnDisk(context.root, file)));
+    throw err;
+  }
+  remember(context, files);
+  context.host.emit({ type: "filesWritten", paths: files.map((file) => file.path) });
+}
+
+function remember(context: RunContext, files: FileChange[]): void {
+  context.state.filesWritten = [...new Set([...context.state.filesWritten, ...files.map((file) => file.path)])];
+}
+
+function isOnDisk(root: string, file: FileChange): boolean {
+  try {
+    return readWorkspaceFile(root, file.path) === file.after;
+  } catch {
+    return false; // A refused path cannot have been written.
+  }
 }

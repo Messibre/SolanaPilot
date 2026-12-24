@@ -96,7 +96,7 @@ describe("network and wallet", () => {
   it("sends nothing when the network becomes mainnet after the preview", async () => {
     const genesisHash = vi.fn().mockResolvedValueOnce(PUBLIC_GENESIS.devnet).mockResolvedValue(PUBLIC_GENESIS.mainnet);
     const world = new FakeWorld({ chain: { genesisHash } });
-    expect((await world.run()).outcome).toBe("failed");
+    expect(await world.run()).toMatchObject({ outcome: "failed", deployStarted: undefined });
     expect(world.ran("solana", "program")).toEqual([]);
   });
 
@@ -155,6 +155,18 @@ describe("fixing a build", () => {
     }
   });
 
+  it("reports every try to build with its errors", async () => {
+    const world = new FakeWorld({ builds: [compilerError("E1"), {}] });
+    await world.run();
+    const tries = world.events.flatMap((e) => (e.type === "build" ? [[e.attempt, e.status, e.problems]] : []));
+    expect(tries).toEqual([
+      [1, "running", []],
+      [1, "failed", [{ message: "broken", where: `${LIB}:2` }]],
+      [2, "running", []],
+      [2, "done", []],
+    ]);
+  });
+
   /** A patch that always fits, so only the limit on rounds can stop the run. */
   const endless = { ...answers, fix: { patches: [{ file: LIB, search: "\n//", replace: "\n// x" }], needsHumanReview: false } };
 
@@ -191,7 +203,7 @@ describe("a deploy that did not work", () => {
   ])("is a failure and is not registered: %s", async (_name, deploy) => {
     const registry = fakeRegistry();
     const world = new FakeWorld({ deploy, registry });
-    expect(await world.run()).toMatchObject({ outcome: "failed", deployed: undefined, registered: undefined });
+    expect(await world.run()).toMatchObject({ outcome: "failed", deployed: undefined, deployStarted: true, registered: undefined });
     expect(registry.find).not.toHaveBeenCalled();
   });
 
