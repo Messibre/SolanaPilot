@@ -80,5 +80,5 @@ export async function proxy(request: NextRequest, event: NextFetchEvent): Promis
 
 export const config = {
   // No exception for prefetches: the client chooses those headers, so they must not skip the checks.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|images/|fonts/).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|fonts/).*)"],
 };
