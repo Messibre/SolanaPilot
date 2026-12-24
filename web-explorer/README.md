@@ -1,12 +1,15 @@
 # SolanaPilot web explorer
 
-The website of the SolanaPilot registry: find programs that people registered from the VS Code extension on Solana devnet.
+The website of SolanaPilot: what it does, how to start, and every program that people registered from the VS Code extension on Solana devnet.
 
 ---
 
 ## 1. What it does
 
-- **Registry:** search and sort all registered programs. Names, descriptions and deployment numbers come from the person who registered a program. The site says so.
+- **Home (`/`):** one example, step by step, how to start, and a search. The example is the run of `e2e-flow/`, and the steps to start are the ones of the main `README.md`. `test/home-content.test.ts` fails when they differ.
+- **Explorer (`/explorer`):** search and sort all registered programs. The address holds the search, so it can be shared. It works without JavaScript.
+- **Program (`/program/<program ID>`):** what the network says about a program (does it exist, who can change it, is that the wallet that registered it) beside what the person who registered it says. Only programs of the registry have a page.
+- **Activity (`/activity`):** the last change of each entry. The registry keeps no history.
 - **My Programs:** sign in with a Solana wallet and see what it registered. GitHub can be linked to the same account.
 - **Network down:** the last good registry is shown with its time, or a message. It never shows examples as if they were real.
 - **Checks for the operator:** `/api/health` says that the server runs. `/api/ready` says `ready` or `not_ready` for settings, database and RPC. The reason is in the server log.
@@ -50,7 +53,10 @@ NODE_ENV="development"
 
 # Public variables (accessible in browser client bundle)
 NEXT_PUBLIC_SOLANA_NETWORK="devnet"
+NEXT_PUBLIC_SITE_URL="https://your-address.example"
 ```
+
+Without `NEXT_PUBLIC_SITE_URL` the sitemap is empty and shared links have no address. The server log says so at the start. `GOOGLE_SITE_VERIFICATION` is optional: the code that Google Search Console gives you for the "HTML tag" method.
 
 > **Security Rule**: Database credentials and Auth secrets must **never** use the `NEXT_PUBLIC_` prefix.
 
