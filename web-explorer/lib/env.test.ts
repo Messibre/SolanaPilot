@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateServerEnv, validateClientEnv, checkSetup, siwsExpectations } from "./env";
+import { validateServerEnv, validateClientEnv, checkSetup, googleSiteVerification, siwsExpectations } from "./env";
 
 describe("env validation", () => {
   const validServerEnv = {
@@ -105,6 +105,8 @@ describe("env validation", () => {
     it.each([
       ["TRUST_PROXY", { TRUST_PROXY: undefined }],
       ["NEXT_PUBLIC_SITE_URL", { NEXT_PUBLIC_SITE_URL: undefined }],
+      ["NEXT_PUBLIC_SITE_URL", { NEXT_PUBLIC_SITE_URL: "explorer.example.com" }],
+      ["GOOGLE_SITE_VERIFICATION", { GOOGLE_SITE_VERIFICATION: '<meta name="google-site-verification" content="abc" />' }],
       ["DATABASE_URL", { DATABASE_URL: undefined }],
       ["AUTH_GITHUB_ID", { AUTH_GITHUB_ID: undefined }],
     ])("warns about %s", (name, change) => {
@@ -125,6 +127,16 @@ describe("env validation", () => {
     it("refuses other networks than devnet", () => {
       expect(checkSetup({ ...good, NEXT_PUBLIC_SOLANA_NETWORK: "mainnet-beta" }).errors).toHaveLength(1);
     });
+  });
+
+  it("passes on only a Google Search Console value that is safe to print in the page", () => {
+    const value = "rXOxyZounnZasA8Z7oaD3c14JdjS9aKSWvsR1EbUSIQ";
+    expect(googleSiteVerification({ GOOGLE_SITE_VERIFICATION: value })).toBe(value);
+    for (const bad of [undefined, "", "short", `"><script>${value}`]) {
+      expect(googleSiteVerification({ GOOGLE_SITE_VERIFICATION: bad })).toBeUndefined();
+    }
+    expect(validateServerEnv({ ...validServerEnv, GOOGLE_SITE_VERIFICATION: "" }).AUTH_GITHUB_ID).toBeTruthy();
+    expect(() => validateServerEnv({ ...validServerEnv, GOOGLE_SITE_VERIFICATION: "<meta>" })).toThrow(/GOOGLE_SITE_VERIFICATION/);
   });
 
   describe("siwsExpectations (T-087, F-08)", () => {
