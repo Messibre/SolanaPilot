@@ -1,77 +1,63 @@
-/**
- * SolanaPilot VS Code Extension activation entry point.
- * Thin: activation and wiring only (<120 lines) per Agent.md §6.
- */
+/** Extension entry point: activation and wiring only. */
 
 import * as vscode from "vscode";
-import {
-  createStatusBar,
-  updateStatusBar,
-  promptSetApiKey,
-  promptSelectProviderAndModel,
-  testConnection,
-  checkPrerequisitesOncePerSession,
-  showLogs,
-  exportReceiptCommand,
-} from "./vscodeAdapters";
-import { ChatPanel } from "./chat";
-import { generateAndDeploy } from "./programGenerator";
-import { generateFrontend } from "./frontendGenerator";
-import { getWorkspaceRoot } from "./fileWriter";
-import { TerminalRunner } from "./terminalRunner";
+import { ChatPanel, workspaceRoot } from "./chat/panel";
+import { Logger } from "./core/logger";
+import { registerDiffView } from "./vscodeAdapters/diffView";
+import { removeApiKey, selectProvider, setApiKey, testConnection } from "./vscodeAdapters/keyCommands";
+import { exportRunReceipt, JsonlFileSink, OutputChannelSink } from "./vscodeAdapters/logSinks";
+import { createStatusBar, updateStatusBar } from "./vscodeAdapters/statusBar";
+import type { ProviderId } from "./core/validation";
 
-async function generateFrontendCommand(): Promise<void> {
-  const root = getWorkspaceRoot();
-  if (!root) {
-    void vscode.window.showErrorMessage("Open a workspace folder first");
+async function exportReceipt(): Promise<void> {
+  const receipt = ChatPanel.lastReceipt;
+  if (!receipt) {
+    void vscode.window.showInformationMessage("There is no run to save yet. Build a program first.");
     return;
   }
-  await generateFrontend(root);
-}
-
-async function deployToDevnetCommand(): Promise<void> {
-  const root = getWorkspaceRoot();
-  if (!root) {
-    void vscode.window.showErrorMessage("Open a workspace folder first");
-    return;
-  }
-  await TerminalRunner.getInstance().runDeploy(root);
+  const file = await exportRunReceipt(receipt, workspaceRoot());
+  if (file) void vscode.window.showInformationMessage(`Report saved: ${file}`);
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  const channel = vscode.window.createOutputChannel("SolanaPilot");
+  const logger = new Logger({ sinks: [new OutputChannelSink(channel), new JsonlFileSink({ storageDir: context.logUri.fsPath })] });
   const statusBar = createStatusBar(context);
-  const logChannel = vscode.window.createOutputChannel("SolanaPilot");
-  context.subscriptions.push(logChannel);
+  registerDiffView(context);
 
-  // Run prerequisite and first-run checks once per session in background
-  void checkPrerequisitesOncePerSession(context);
+  const openPanel = (): ChatPanel => ChatPanel.createOrShow(context, { logger });
+  const commands: Record<string, (...args: unknown[]) => unknown> = {
+    openChat: () => void openPanel(),
+    generateProgram: async () => {
+      const idea = await vscode.window.showInputBox({
+        title: "Build a Solana program",
+        prompt: "Describe it in your own words. You see every file before it is written.",
+        placeHolder: "A tip jar where only the owner can take out the money",
+        ignoreFocusOut: true,
+      });
+      if (idea?.trim()) await openPanel().start(idea.trim(), "create");
+    },
+    deployToDevnet: () => openPanel().start("Deploy my program", "deploy"),
+    generateFrontend: () => openPanel().start("Create a web app for my program", "frontend"),
+    setApiKey: (provider) => setApiKey(context.secrets, provider as ProviderId | undefined),
+    removeApiKey: () => removeApiKey(context.secrets),
+    selectProviderAndModel: () => selectProvider(),
+    testConnection: () => testConnection(context.secrets),
+    checkTools: () => openPanel().refreshTools(),
+    showLogs: () => channel.show(true),
+    exportReceipt,
+  };
 
   context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("solanaPilot")) {
-        updateStatusBar(statusBar);
-      }
-    })
-  );
-
-  // Every command contributed in package.json is registered here (T-094); legacy ids share handlers.
-  context.subscriptions.push(
-    vscode.commands.registerCommand("solanaPilot.setApiKey", () => promptSetApiKey(context)),
-    vscode.commands.registerCommand("solanaCopilot.setApiKey", () => promptSetApiKey(context)),
-    vscode.commands.registerCommand("solanaPilot.selectProviderAndModel", () =>
-      promptSelectProviderAndModel(context, statusBar)
-    ),
-    vscode.commands.registerCommand("solanaPilot.testConnection", () => testConnection(context)),
-    vscode.commands.registerCommand("solanaPilot.showLogs", () => showLogs(logChannel)),
-    vscode.commands.registerCommand("solanaPilot.exportReceipt", () => exportReceiptCommand()),
-    vscode.commands.registerCommand("solanaPilot.openChat", () => ChatPanel.createOrShow(context)),
-    vscode.commands.registerCommand("solanaCopilot.openChat", () => ChatPanel.createOrShow(context)),
-    vscode.commands.registerCommand("solanaPilot.generateProgram", () => generateAndDeploy(context)),
-    vscode.commands.registerCommand("solanaCopilot.generateProgram", () => generateAndDeploy(context)),
-    vscode.commands.registerCommand("solanaPilot.generateFrontend", generateFrontendCommand),
-    vscode.commands.registerCommand("solanaCopilot.generateFrontend", generateFrontendCommand),
-    vscode.commands.registerCommand("solanaPilot.deployToDevnet", deployToDevnetCommand),
-    vscode.commands.registerCommand("solanaCopilot.deployToDevnet", deployToDevnetCommand)
+    channel,
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event.affectsConfiguration("solanaPilot")) return;
+      updateStatusBar(statusBar);
+      ChatPanel.refresh();
+    }),
+    context.secrets.onDidChange(() => ChatPanel.refresh()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => ChatPanel.refresh()),
+    ...Object.entries(commands).map(([name, run]) => vscode.commands.registerCommand(`solanaPilot.${name}`, run)),
   );
 }
 

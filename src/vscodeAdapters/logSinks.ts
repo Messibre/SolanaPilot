@@ -104,36 +104,15 @@ export class JsonlFileSink implements LogSink {
   }
 }
 
-export async function exportRunReceipt(
-  receipt: unknown,
-  targetPathOrUri?: string | { fsPath: string },
-): Promise<string | undefined> {
-  let targetPath: string | undefined;
-
-  if (typeof targetPathOrUri === "string") {
-    targetPath = targetPathOrUri;
-  } else if (targetPathOrUri && "fsPath" in targetPathOrUri) {
-    targetPath = targetPathOrUri.fsPath;
-  } else if (vscode?.window?.showSaveDialog) {
-    const defaultName = `solanapilot-receipt-${Date.now()}.json`;
-    const uri = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(defaultName),
-      filters: { "JSON Files": ["json"] },
-      saveLabel: "Export Receipt",
-    });
-    if (!uri) return undefined;
-    targetPath = uri.fsPath;
-  }
-
-  if (!targetPath) return undefined;
-
-  const safeReceipt = redact(receipt);
-  const formatted = JSON.stringify(safeReceipt, null, 2);
-  const dir = path.dirname(targetPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-
-  fs.writeFileSync(targetPath, formatted, "utf8");
-  return targetPath;
+/** Asks where to save the report of a run and writes it, with secrets removed. */
+export async function exportRunReceipt(receipt: object, folder?: string): Promise<string | undefined> {
+  const name = `solanapilot-report-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.json`;
+  const uri = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.file(folder ? path.join(folder, name) : name),
+    filters: { JSON: ["json"] },
+    saveLabel: "Save report",
+  });
+  if (!uri) return undefined;
+  fs.writeFileSync(uri.fsPath, `${JSON.stringify(redact(receipt), null, 2)}\n`, "utf8");
+  return uri.fsPath;
 }

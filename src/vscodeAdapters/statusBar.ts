@@ -1,14 +1,15 @@
-/**
- * VS Code Status Bar adapter.
- * Shows current provider and model in the status bar.
- * Permitted to import 'vscode' per Agent.md §6.
- */
+/** Shows the current provider and model in the status bar. A click changes them. */
 
 import * as vscode from "vscode";
+import { modelFor } from "../ai/createClient";
+import { PROVIDERS } from "../ai/models";
+import { classify } from "../core/errors";
+import { readConfig } from "./settings";
 
 export function createStatusBar(context: vscode.ExtensionContext): vscode.StatusBarItem {
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   item.command = "solanaPilot.selectProviderAndModel";
+  item.name = "SolanaPilot";
   updateStatusBar(item);
   item.show();
   context.subscriptions.push(item);
@@ -16,10 +17,12 @@ export function createStatusBar(context: vscode.ExtensionContext): vscode.Status
 }
 
 export function updateStatusBar(item: vscode.StatusBarItem): void {
-  const config = vscode.workspace.getConfiguration("solanaPilot");
-  const provider = config.get<string>("provider") ?? "gemini";
-  const model = config.get<string>("model") ?? "gemini-2.0-flash";
-
-  item.text = `$(zap) SolanaPilot: ${provider} · ${model}`;
-  item.tooltip = `SolanaPilot (${provider} · ${model})\nClick to select provider and model`;
+  try {
+    const config = readConfig();
+    item.text = `SolanaPilot: ${modelFor(config.provider, config)}`;
+    item.tooltip = `${PROVIDERS[config.provider].label}. Click to change.`;
+  } catch (err: unknown) {
+    item.text = "$(warning) SolanaPilot: check settings";
+    item.tooltip = classify(err).userMessage;
+  }
 }
