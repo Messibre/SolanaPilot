@@ -5,6 +5,7 @@
  */
 
 import { lookup } from "node:dns/promises";
+import { isIPv6 } from "node:net";
 import { NetworkBlockedError } from "../core/errors";
 
 export type DnsResolver = (hostname: string) => Promise<string[]>;
@@ -133,67 +134,58 @@ function evaluateIpv4(num: number, allowLoopback: boolean): IpEvaluation {
   return { isLoopback: false, isBlocked: false };
 }
 
-/**
- * Evaluates an IP string (IPv4, IPv6, or IPv4-mapped IPv6).
- */
-function evaluateIp(ipRaw: string, allowLoopback: boolean): IpEvaluation {
-  let ip = ipRaw.trim();
-  if (ip.startsWith("[") && ip.endsWith("]")) {
-    ip = ip.slice(1, -1);
-  }
+/** The eight 16-bit groups of an IPv6 address, or undefined when the text is not one. */
+function parseIpv6(text: string): number[] | undefined {
+  const bare = text.trim().replace(/^\[|\]$/g, "").split("%")[0];
+  if (!isIPv6(bare)) return undefined;
+  // A tail such as ::ffff:10.0.0.1 becomes two hex groups first.
+  const address = bare.replace(/(\d+\.\d+\.\d+\.\d+)$/, (v4) => {
+    const num = parseIpv4ToUint32(v4) ?? 0;
+    return `${(num >>> 16).toString(16)}:${(num & 0xffff).toString(16)}`;
+  });
+  const [head, tail] = address.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = Array<string>(8 - left.length - right.length).fill("0");
+  return [...left, ...(tail === undefined ? [] : zeros), ...right].map((group) => parseInt(group, 16));
+}
 
-  // Check IPv4-mapped IPv6: ::ffff:a.b.c.d or ::ffff:XXXX:XXXX
-  const mappedMatch = /^::ffff:(.+)$/i.exec(ip);
-  if (mappedMatch) {
-    const rest = mappedMatch[1];
-    if (rest.includes(".")) {
-      const ipv4Num = parseIpv4ToUint32(rest);
-      if (ipv4Num !== null) {
-        return evaluateIpv4(ipv4Num, allowLoopback);
-      }
-    } else if (rest.includes(":")) {
-      const hexParts = rest.split(":");
-      if (hexParts.length === 2) {
-        const h1 = parseInt(hexParts[0], 16);
-        const h2 = parseInt(hexParts[1], 16);
-        if (!isNaN(h1) && !isNaN(h2)) {
-          const num = (((h1 >> 8) & 0xff) << 24) | ((h1 & 0xff) << 16) | (((h2 >> 8) & 0xff) << 8) | (h2 & 0xff);
-          return evaluateIpv4(num >>> 0, allowLoopback);
-        }
-      }
+/** IPv4 addresses that are carried inside IPv6: mapped, compatible, NAT64 and 6to4. */
+function embeddedIpv4(groups: number[]): number | undefined {
+  const join = (high: number, low: number): number => ((high << 16) | low) >>> 0;
+  const zeroUntil = (end: number): boolean => groups.slice(0, end).every((group) => group === 0);
+  if (zeroUntil(5) && groups[5] === 0xffff) return join(groups[6], groups[7]);
+  if (zeroUntil(6)) return join(groups[6], groups[7]);
+  if (groups[0] === 0x64 && groups[1] === 0xff9b) return join(groups[6], groups[7]);
+  if (groups[0] === 0x2002) return join(groups[1], groups[2]);
+  return undefined;
+}
+
+function evaluateIpv6(groups: number[], allowLoopback: boolean): IpEvaluation {
+  const blocked = (reason: string): IpEvaluation => ({ isLoopback: false, isBlocked: true, reason });
+  if (groups.slice(0, 7).every((group) => group === 0)) {
+    if (groups[7] === 0) return blocked("IPv6 unspecified address is blocked");
+    if (groups[7] === 1) {
+      return allowLoopback
+        ? { isLoopback: true, isBlocked: false }
+        : { isLoopback: true, isBlocked: true, reason: "IPv6 loopback address is blocked" };
     }
   }
+  const ipv4 = embeddedIpv4(groups);
+  if (ipv4 !== undefined) return evaluateIpv4(ipv4, allowLoopback);
+  if ((groups[0] & 0xfe00) === 0xfc00) return blocked("IPv6 unique local address is blocked");
+  if ((groups[0] & 0xffc0) === 0xfe80) return blocked("IPv6 link-local address is blocked");
+  if ((groups[0] & 0xffc0) === 0xfec0) return blocked("IPv6 site-local address is blocked");
+  if ((groups[0] & 0xff00) === 0xff00) return blocked("IPv6 multicast address is blocked");
+  return { isLoopback: false, isBlocked: false };
+}
 
-  // IPv6 checks
-  const lowerIp = ip.toLowerCase();
-  if (lowerIp === "::1" || lowerIp === "0:0:0:0:0:0:0:1") {
-    if (allowLoopback) {
-      return { isLoopback: true, isBlocked: false };
-    }
-    return { isLoopback: true, isBlocked: true, reason: "IPv6 loopback address is blocked" };
-  }
-
-  if (lowerIp === "::" || lowerIp === "0:0:0:0:0:0:0:0") {
-    return { isLoopback: false, isBlocked: true, reason: "IPv6 unspecified address is blocked" };
-  }
-
-  // IPv6 Unique Local Address (ULA): fc00::/7 (starts with fc or fd)
-  if (lowerIp.startsWith("fc") || lowerIp.startsWith("fd")) {
-    return { isLoopback: false, isBlocked: true, reason: "IPv6 unique local address is blocked" };
-  }
-
-  // IPv6 Link-Local: fe80::/10 (starts with fe8, fe9, fea, feb)
-  if (/^fe[89ab]/i.test(lowerIp)) {
-    return { isLoopback: false, isBlocked: true, reason: "IPv6 link-local address is blocked" };
-  }
-
-  // Try IPv4 parsing
-  const ipv4Num = parseIpv4ToUint32(ip);
-  if (ipv4Num !== null) {
-    return evaluateIpv4(ipv4Num, allowLoopback);
-  }
-
-  // Not an IP literal or public IPv6
+/** Evaluates an IPv4 or IPv6 address. Text that is not an address counts as public. */
+function evaluateIp(ip: string, allowLoopback: boolean): IpEvaluation {
+  const groups = parseIpv6(ip);
+  if (groups) return evaluateIpv6(groups, allowLoopback);
+  const ipv4 = parseIpv4ToUint32(ip);
+  if (ipv4 !== null) return evaluateIpv4(ipv4, allowLoopback);
   return { isLoopback: false, isBlocked: false };
 }
 
@@ -277,11 +269,6 @@ export async function assertSafeUrl(
     return url;
   }
 
-  // If protocol was http: and hostname was not a verified loopback IP, reject
-  if (protocol === "http:" && !directEvaluation.isLoopback) {
-    // If it's a domain name, DNS resolution will verify if it resolves to loopback
-  }
-
   // Check if hostname is an IP literal (IPv4 or IPv6)
   const isIpv4Literal = parseIpv4ToUint32(url.hostname) !== null;
   const isIpv6Literal = url.hostname.includes(":");
@@ -320,6 +307,12 @@ export async function assertSafeUrl(
   }
 
   return url;
+}
+
+/** True when following a redirect to another site would hand it a key or the user's code. */
+function carriesUserData(init: RequestInit): boolean {
+  const names = [...new Headers(init.headers).keys()];
+  return Boolean(init.body) || names.some((name) => /auth|key|token|cookie/.test(name));
 }
 
 /**
@@ -366,6 +359,11 @@ export async function guardedFetch(
       }
 
       const nextUrl = new URL(location, currentUrl);
+      if (nextUrl.origin !== currentUrl.origin && carriesUserData(requestInit)) {
+        throw new NetworkBlockedError(
+          `${currentUrl.host} tried to send this request to ${nextUrl.host}. It was stopped, because it carries your key or your code.`,
+        );
+      }
       currentUrl = await assertSafeUrl(nextUrl, options);
 
       // Change POST to GET for 303, or 301/302 where typical

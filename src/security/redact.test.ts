@@ -117,6 +117,12 @@ describe("redact", () => {
     });
   });
 
+  it("removes the key from an RPC address", () => {
+    for (const text of ["https://x.helius-rpc.com/?api-key=abcd1234-ef", "https://x.com/?a=1&apiKey=abcd1234-ef", "wss://x.com/?token=abcd1234-ef"]) {
+      expect(redactString(text)).not.toContain("abcd1234");
+    }
+  });
+
   describe("under-redaction documented limits", () => {
     it("documents that obfuscated variants (split by whitespace) are known limits", () => {
       // Documented limit per Agent.md §11 & Done when:

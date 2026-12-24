@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ToolRefusedError } from "../core/errors";
@@ -121,5 +122,12 @@ describe("pathGuard: resolveInWorkspace", () => {
         resolveInWorkspace(rootDir, symlinkPath, "read", { realpathSync: injectedRealpath }),
       ).toThrow("restricted path");
     });
+  });
+
+  it.each([
+    ".cargo/config.toml", "programs/a/.cargo/config", ".vscode/settings.json", ".github/workflows/x.yml", ".husky/pre-commit",
+    "programs/a/build.rs", "BUILD.RS", ".git./hooks/x", ".GIT/config", ".npmrc", ".git/hooks/pre-commit",
+  ])("refuses to write %s, which can run code or change settings", (file) => {
+    expect(() => resolveInWorkspace(os.tmpdir(), file, "write")).toThrow(ToolRefusedError);
   });
 });
