@@ -1,0 +1,49 @@
+     → promise rejected "BudgetExhaustedError: Wall-clock budget e… { …(3) }" instead of resolving
+ FAIL  src/repro.test.ts > safety > S1 a mainnet Anchor.toml never reaches a deploy without an explicit cluster and wallet
+AssertionError: expected [ 'anchor deploy' ] to deeply equal []
+ FAIL  src/repro.test.ts > safety > S1b a URL that only contains the word devnet is refused
+AssertionError: expected [Function] to throw an error
+ FAIL  src/repro.test.ts > safety > S2 a Gemini key is never sent to Anthropic
+AssertionError: expected 'https://api.anthropic.com/v1/messages…' not to contain 'GEMINI-ONLY-KEY'
+ FAIL  src/repro.test.ts > safety > S3 fallback is off by default
+AssertionError: expected [ 'gemini', 'anthropic', …(2) ] to deeply equal []
+ FAIL  src/repro.test.ts > safety > S4 writeStage does not write through a linked folder
+AssertionError: expected [ 'x.rs' ] to deeply equal []
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses .cargo/config.toml
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses .vscode/settings.json
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses .github/workflows/x.yml
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses .husky/pre-commit
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses programs/a/build.rs
+ FAIL  src/repro.test.ts > safety > S5 path guard refuses .git./hooks/x
+AssertionError: expected [Function] to throw an error
+ FAIL  src/repro.test.ts > safety > S6 nothing is written when nobody approved the files
+AssertionError: expected true to be false // Object.is equality
+ FAIL  src/repro.test.ts > safety > S7 run_check refuses cargo check --config
+AssertionError: expected [ Array(1) ] to deeply equal []
+ FAIL  src/repro.test.ts > safety > S8 a high finding blocks deploy
+AssertionError: expected [ 'cargo check', …(4) ] to not include 'anchor deploy'
+ FAIL  src/repro.test.ts > safety > N1 a redirect to another host does not carry the API key
+AssertionError: expected [ Array(1) ] to deeply equal []
+ FAIL  src/repro.test.ts > safety > N2 an RPC URL api-key is redacted
+AssertionError: expected 'https://x.helius-rpc.com/?api-key=abc…' not to contain 'abcd1234'
+ FAIL  src/repro.test.ts > flow > F1 registration without a sender is never ok
+AssertionError: expected true to be false // Object.is equality
+ FAIL  src/repro.test.ts > flow > F2 a missing program ID after deploy stops the run
+AssertionError: expected [ '11111111111111111111111111111111' ] to deeply equal []
+ FAIL  src/repro.test.ts > flow > F3 tests are written and run
+AssertionError: expected false to be true // Object.is equality
+ FAIL  src/repro.test.ts > flow > F4 review reads the fixed file, not the old code
+AssertionError: expected 'Perform a rigorous 10-point Solana se…' to contain 'FIXED'
+ FAIL  src/repro.test.ts > flow > F6 BUILD uses anchor build
+AssertionError: expected false to be true // Object.is equality
+ FAIL  src/repro.test.ts > flow > F7 the 200 byte limit of the chain is used
+AssertionError: expected true to be false // Object.is equality
+ FAIL  src/repro.test.ts > flow > F8 a $ in a patch is written as it is
+AssertionError: expected 'aX $1b' to be 'a$& $1b' // Object.is equality
+ FAIL  src/repro.test.ts > flow > F8b an ambiguous search text is refused
+AssertionError: promise resolved "undefined" instead of rejecting
+[Error: rejected promise]
+ FAIL  src/repro.test.ts > flow > N3 chat still works 10 minutes after activation
+AssertionError: promise rejected "BudgetExhaustedError: Wall-clock budget e… { …(3) }" instead of resolving
+Caused by: BudgetExhaustedError: Wall-clock budget exhausted: elapsed 600s exceeds 300s limit
+Serialized Error: { category: 'budget_exhausted', userMessage: 'Wall-clock budget exhausted: elapsed 600s exceeds 300s limit', retryable: false }
