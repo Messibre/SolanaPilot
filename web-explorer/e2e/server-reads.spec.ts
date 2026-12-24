@@ -43,7 +43,7 @@ test.describe("chain reads happen on the server (T-083)", () => {
     });
     await mockRpc.stats(true);
 
-    await page.goto("/");
+    await page.goto("/explorer");
     await expect(page.getByText(seededRegistry[0].programName, { exact: true })).toBeVisible();
 
     expect(browserRpcRequests).toEqual([]);
@@ -51,41 +51,35 @@ test.describe("chain reads happen on the server (T-083)", () => {
     expect(stats.byMethod.getProgramAccounts ?? 0).toBeGreaterThan(0);
   });
 
-  test("pagination via the UI: rows per page, next and previous", async ({ page, mockRpc }) => {
+  test("pagination via the UI: next and previous", async ({ page, mockRpc }) => {
     await mockRpc.seed(manyEntries());
-    await page.goto("/");
+    await page.goto("/explorer");
 
     const pager = page.getByRole("navigation", { name: "Pagination" });
     await expect(pager.getByText("Showing 1–20 of 25")).toBeVisible();
-
-    await pager.getByLabel("Rows per page").selectOption("10");
-    await expect(pager.getByText("Showing 1–10 of 25")).toBeVisible();
     await expect(page.getByText("Paged Program 01", { exact: true })).toBeVisible();
-    await expect(page.getByText("Paged Program 11", { exact: true })).toHaveCount(0);
-    await expect(pager.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    await expect(page.getByText("Paged Program 21", { exact: true })).toHaveCount(0);
+    await expect(pager.getByRole("link", { name: "Previous page" })).toHaveCount(0);
 
-    await pager.getByRole("button", { name: "Next page" }).click();
-    await expect(pager.getByText("Showing 11–20 of 25")).toBeVisible();
-    await expect(page.getByText("Paged Program 11", { exact: true })).toBeVisible();
-    await expect(page.getByText("Paged Program 01", { exact: true })).toHaveCount(0);
-
-    await pager.getByRole("button", { name: "Next page" }).click();
+    await pager.getByRole("link", { name: "Next page" }).click();
     await expect(pager.getByText("Showing 21–25 of 25")).toBeVisible();
-    await expect(pager.getByRole("button", { name: "Next page" })).toBeDisabled();
+    await expect(page).toHaveURL(/\/explorer\?page=2$/);
+    await expect(page.getByText("Paged Program 21", { exact: true })).toBeVisible();
+    await expect(page.getByText("Paged Program 01", { exact: true })).toHaveCount(0);
+    await expect(pager.getByRole("link", { name: "Next page" })).toHaveCount(0);
 
-    await pager.getByRole("button", { name: "Previous page" }).click();
-    await expect(pager.getByText("Showing 11–20 of 25")).toBeVisible();
+    await pager.getByRole("link", { name: "Previous page" }).click();
+    await expect(pager.getByText("Showing 1–20 of 25")).toBeVisible();
   });
 
   test("search runs on the server and resets to the first page", async ({ page, mockRpc }) => {
     await mockRpc.seed(manyEntries());
-    await page.goto("/");
+    await page.goto("/explorer?page=2");
     const pager = page.getByRole("navigation", { name: "Pagination" });
-    await pager.getByLabel("Rows per page").selectOption("10");
-    await pager.getByRole("button", { name: "Next page" }).click();
-    await expect(pager.getByText("Showing 11–20 of 25")).toBeVisible();
+    await expect(pager.getByText("Showing 21–25 of 25")).toBeVisible();
 
     await page.getByRole("searchbox").fill("Paged Program 2");
+    await page.getByRole("searchbox").press("Enter");
     await expect(pager.getByText("Showing 1–6 of 6")).toBeVisible();
     await expect(page.getByText("Paged Program 25", { exact: true })).toBeVisible();
   });

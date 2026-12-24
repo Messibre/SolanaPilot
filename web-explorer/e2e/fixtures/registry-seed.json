@@ -43,7 +43,11 @@
       "bump": 254,
       "programName": "Escrow Swap",
       "description": "Two-party escrow for token swaps.",
-      "creator": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9"
+      "creator": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9",
+      "chain": {
+        "kind": "program",
+        "authority": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu"
+      }
     },
     {
       "programId": "2FmTRNa4NTmmswmafCReLTHRTEMVEMUmzgRdBLrDRk57",
@@ -56,7 +60,10 @@
       "bump": 254,
       "programName": "<img src=x onerror=alert(1)>",
       "description": "<script>alert(\"xss\")</script> program name with HTML.",
-      "creator": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu"
+      "creator": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu",
+      "chain": {
+        "kind": "final"
+      }
     },
     {
       "programId": "6hbecbh36EMK6yAi5NZ9bLZEuRsWFt6qLa2SyMQGXs7H",
@@ -69,7 +76,10 @@
       "bump": 254,
       "programName": "Ünïcödé 程序 🚀",
       "description": "Unicode name and émojis ✓",
-      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse"
+      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse",
+      "chain": {
+        "kind": "missing"
+      }
     },
     {
       "programId": "GJHr8Ed7QYcqMtMahHHoEzBki9YaBK3PLjwcwkhfjvWT",
@@ -82,7 +92,10 @@
       "bump": 254,
       "programName": "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345",
       "description": "Exactly 32 characters in the name.",
-      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse"
+      "creator": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse",
+      "chain": {
+        "kind": "closed"
+      }
     },
     {
       "programId": "8squmWTMsHkFf5FSSAx9U5afqdCwqdLgmqKygTBf3T6U",
