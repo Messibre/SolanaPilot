@@ -29,7 +29,7 @@ export const EXAMPLE_RUN = {
 export const START = {
   tools: [
     { name: "Node.js", version: "22 or newer" },
-    { name: "Rust", version: "stable" },
+    { name: "Rust", version: "1.89 or newer" },
     { name: "Solana CLI (Agave)", version: "4.1 or newer" },
     { name: "Anchor", version: "1.2.2" },
   ],
