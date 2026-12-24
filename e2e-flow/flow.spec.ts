@@ -72,8 +72,8 @@ test.afterAll(async () => {
   fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 });
 
-test.afterEach(async ({}, info) => {
-  if (info.status !== info.expectedStatus) await shot(editor.page, `failed-${info.title.replace(/\W+/g, "-")}`);
+test.afterEach(async ({ browserName }, info) => {
+  if (info.status !== info.expectedStatus) await shot(editor.page, `failed-${browserName}-${info.title.replace(/\W+/g, "-")}`);
 });
 
 /** Waits for a question, checks it, and answers it. */
@@ -184,6 +184,7 @@ test("the program is in the explorer and in My Programs", async ({ browser }) =>
   await page.goto(`${explorer.url}/programs`);
   await expect(page.getByText("tip_jar").first()).toBeVisible();
   await expect(page.getByText(programId.slice(0, 4)).first()).toBeVisible();
+  await expect(page.getByText(DESCRIPTION)).toBeVisible();
   await shot(page, "7-my-programs");
   await context.close();
 });
