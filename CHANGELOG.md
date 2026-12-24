@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - Redesign (2026-12-24)
 
+### Changed
+- **Panel.** First use leads through an AI, a key and the tools, each with a working button. A run is one path in the order it happens. Each build and each fix is
+  its own entry. Finished steps fold. Before a deploy you see balance, cost and the balance after it.
+- Errors in the panel say what changed on disk and on the network, and offer the next action. A deploy that was stopped says that a part may be on the network.
+- When a write fails halfway, the panel names exactly the files that were written.
+
 ### Security
 - A test file can no longer print a made-up "all passed" result. Results come from the test tool's own report and must match its exit code.
 - Creating a web app no longer overwrites a file that you changed while the preview was open.

@@ -106,8 +106,9 @@ The E2E scenario "build is offline-safe: no Google Fonts anywhere in the build o
 npm run e2e:webview
 ```
 
-`e2e-webview/` shows the real page (`src/chat/html.ts`, `media/`) in Chromium and replays the extension's messages. It covers first use, a whole
-run, approvals with the keyboard, errors, hostile messages, and an accessibility check with axe at 300 and 500 px in light, dark and high contrast.
+`e2e-webview/` shows the real page (`src/chat/html.ts`, `media/`) in Chromium and replays the extension's messages. `behaviour.spec.ts` covers
+first use, a whole run, the keyboard and focus. `answers.spec.ts` covers questions, results, errors and hostile messages. `states.spec.ts` opens every state at
+300 and 500 px in light, dark and high contrast, checks it with axe, allows no sideways scrolling, and saves a picture to `test-results/screens/`.
 It fails on any blocked resource, page error or console error. `src/chat/panel.test.ts` tests the extension's side of the same messages.
 
 ## Extension host smoke test (root)

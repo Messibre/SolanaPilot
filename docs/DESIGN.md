@@ -60,8 +60,8 @@ titles, icons that do nothing, or backgrounds. One main button per view.
 They are in `web-explorer/styles/tokens.css`. Components use tokens, never color values. Tests compute the contrast of every pair:
 4.5:1 for text, 3:1 for marks, inputs and focus (`web-explorer/lib/contrast.test.ts`, `src/chat/contrast.test.ts`).
 
-**The panel** takes every color from the VS Code theme (`--vscode-*`). In high contrast it uses the theme's borders and no fills. Only the accent is ours, and only
-when the theme does not set button colors that would clash with it.
+**The panel** takes every color from the VS Code theme (`--vscode-*`). In high contrast it uses the theme's borders and no fills. Only the accent is ours, and
+high contrast replaces it with the theme's own colors.
 
 ## Type and space
 
