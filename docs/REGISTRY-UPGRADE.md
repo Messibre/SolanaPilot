@@ -84,9 +84,9 @@ Check its SBPF version.
 od -An -t u4 -j 48 -N 4 registry-before.so
 ```
 
-If the command prints `3`, you can use this file to roll back.
+Expect `3`: [deployments.md](deployments.md) records an SBPF v3 build since 2026-12-09. Then you can use this file to roll back.
 
-If it prints a lower number, devnet refuses to deploy this file again. Expect this result: the last recorded deployment is older than the devnet rule that allows only SBPF v3 (see [go-live.md](release/go-live.md)). Build a rollback binary from commit `9e8fe93`, which is the last commit before the ownership check. Use that binary as `registry-before.so` in the next steps.
+If it prints a lower number, devnet refuses to deploy this file again. In that case, build a rollback binary from commit `9e8fe93`, which is the last commit before the ownership check. Use that binary as `registry-before.so` in the next steps.
 
 ## 4. Compare the size and the balance
 
