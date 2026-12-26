@@ -204,13 +204,14 @@ test.describe("behaviour", () => {
 
   test("wrong, huge or hostile messages change nothing", async ({ webview }) => {
     const { page } = webview;
-    await webview.send({ type: "evilCommand", run: "rm -rf /" });
-    await webview.send({ type: "constructor" });
-    await webview.send({ type: "step", step: "<script>", status: "running" });
-    await webview.send({ type: "settings", provider: "x", providers: "no" });
-    await webview.send({ type: "approval", id: "x", title: "T", approve: "Y", decline: "N", files: [{ path: 1 }, null, { path: "ok.rs", added: "lots" }] });
-    await webview.send({ type: "response", text: '<img src=x onerror="window.__pwned=1">' });
-    await webview.send({ type: "response", text: "A".repeat(250_000) });
+    const send = webview.send as (message: Record<string, unknown>) => Promise<void>;
+    await send({ type: "evilCommand", run: "rm -rf /" });
+    await send({ type: "constructor" });
+    await send({ type: "step", step: "<script>", status: "running" });
+    await send({ type: "settings", provider: "x", providers: "no" });
+    await send({ type: "approval", id: "x", title: "T", approve: "Y", decline: "N", files: [{ path: 1 }, null, { path: "ok.rs", added: "lots" }] });
+    await send({ type: "response", text: '<img src=x onerror="window.__pwned=1">' });
+    await send({ type: "response", text: "A".repeat(250_000) });
     await expect(page.getByText('<img src=x onerror="window.__pwned=1">')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
     await expect(page.getByText("[cut]")).toBeVisible();

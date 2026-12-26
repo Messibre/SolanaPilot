@@ -4,6 +4,7 @@ import { FolderCode } from "lucide-react";
 import { auth } from "@/auth";
 import { Header, MobileNav } from "@/components/registry/header";
 import { Footer } from "@/components/registry/footer";
+import { StaleNotice } from "@/components/registry/stale-notice";
 import { ProgramTable } from "@/components/registry/program-table";
 import { SignInButton } from "@/components/auth/header-auth";
 import { REGISTRY_ERROR_TEXT } from "@/lib/registry";
@@ -84,6 +85,7 @@ export default async function MyProgramsPage() {
                   wallet{result.wallets.length > 1 ? "s" : ""}.
                 </p>
               </div>
+              {result.isStale && result.readAt && <StaleNotice readAt={result.readAt} />}
               <ProgramTable programs={result.programs} />
             </div>
           )}

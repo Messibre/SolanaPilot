@@ -10,14 +10,15 @@ import { PublicKey } from "@solana/web3.js";
 import { SchemaViolationError } from "./errors";
 
 /**
- * Validates Solana program names: snake_case, 3 to 32 characters,
+ * Validates Solana program names: snake_case, 3 to 50 characters
+ * (50 is the limit of the on-chain registry),
  * no leading/trailing underscores, no consecutive underscores.
  */
 export const programNameSchema = z
   .string()
   .trim()
   .min(3, { message: "Program name must be at least 3 characters" })
-  .max(32, { message: "Program name cannot exceed 32 characters" })
+  .max(50, { message: "Program name cannot exceed 50 characters" })
   .regex(/^[a-z][a-z0-9_]*[a-z0-9]$/, {
     message: "Program name must be snake_case (lowercase alphanumeric and single underscores)",
   })
@@ -28,10 +29,13 @@ export const programNameSchema = z
 /** Limits of the on-chain registry (programs/registry/src/lib.rs). It counts bytes, not characters. */
 export const REGISTRY_LIMITS = { nameBytes: 50, descriptionBytes: 200, versionBytes: 20, instructions: 50 } as const;
 
+/** Control characters and characters that change the text direction can disguise what a text says. */
+const DISGUISE = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu;
+
 export const descriptionSchema = z
   .string()
-  .trim()
-  .min(1, { message: "Description cannot be empty" })
+  .transform((text) => text.replace(DISGUISE, " ").trim())
+  .refine((text) => text.length > 0, { message: "Description cannot be empty" })
   .refine((text) => Buffer.byteLength(text, "utf8") <= REGISTRY_LIMITS.descriptionBytes, {
     message: `Description cannot be longer than ${REGISTRY_LIMITS.descriptionBytes} bytes`,
   });

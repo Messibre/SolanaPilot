@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
   try {
     const registry = await readRegistry();
-    return NextResponse.json<ProgramsResponse>(queryPrograms(registry.entries, parsed.data, registry.skipped), {
+    return NextResponse.json<ProgramsResponse>(queryPrograms(registry, parsed.data), {
       // Browsers must not reuse this response: Chrome applies stale-while-revalidate to its own cache
       // when there is no max-age, which showed stale registry data after a reload. CDNs (Vercel honours
       // CDN-Cache-Control) may still cache briefly; the server also caches for REGISTRY_CACHE_TTL_MS.

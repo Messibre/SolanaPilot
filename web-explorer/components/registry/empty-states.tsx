@@ -1,6 +1,7 @@
 "use client";
 
 import { Package, SearchX } from "lucide-react";
+import { NETWORK } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
 interface EmptyStateProps {
@@ -24,7 +25,7 @@ export function EmptyNoPrograms() {
         No registered programs found
       </h3>
       <p className="text-text-muted text-xs max-w-sm mb-4">
-        Programs registered from the SolanaPilot VS Code extension on Solana devnet will appear here.
+        Programs registered from the SolanaPilot VS Code extension on Solana {NETWORK} will appear here.
       </p>
       <Button
         variant="outline"

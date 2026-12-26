@@ -1,12 +1,36 @@
 # Testing
 
-Three layers. Green unit tests are necessary, not sufficient (Agent.md §18).
+Green unit tests are necessary, not sufficient (Agent.md §18).
 
 | Layer | Where | Command | Proves |
 |---|---|---|---|
 | Unit | `src/**/*.test.ts`, `web-explorer/lib/**/*.test.ts` | `npm run verify` (root and `web-explorer`) | branches and pure logic |
 | Contract | `tests/` (Anchor) | `anchor test` | on-chain rules |
+| Whole product | `e2e-flow/*.spec.ts` | `npm run e2e:flow` | an idea becomes a program in the explorer, and failures are told as failures |
+| Panel | `e2e-webview/*.spec.ts` | `npm run e2e:webview` | the panel's page in a real browser |
+| Extension host | `src/test-host/` | `npm run test:host` | the extension starts in a real VS Code |
 | End-to-end (web) | `web-explorer/e2e/**/*.spec.ts` | `cd web-explorer && npm run e2e` | user journeys in a real browser against the production build |
+
+## The whole product
+
+```bash
+npm run e2e:flow
+```
+
+It needs Linux or a Mac, Anchor and the Solana tools (README, step 1), `npm ci` in the root and in `web-explorer`, Chromium for
+Playwright, and `DATABASE_URL_TEST` (an empty Postgres, see below). Without a screen, run it under `xvfb-run -a`. It takes about
+five minutes and downloads VS Code once, or uses `VSCODE_EXECUTABLE_PATH`.
+
+`flow.spec.ts` packages the extension, installs the `.vsix` in an empty VS Code profile and clicks through it: Restricted Mode, a wrong
+key, the right key, the idea, the diff, the files, a build that really fails, the fix, three real tests, the review, the deploy and the
+registration. Then it compares the program on the network with the built file, byte by byte, opens the production build of the web explorer,
+signs in with the same wallet and finds the program in My Programs. Screenshots are in `test-results/flow-screens/`.
+
+`failures.spec.ts` runs the same code against real tools: wrong key, no Anchor, a build that cannot be fixed, a stop at eight points (no
+process may be left), a wallet without SOL, a program that is registered already, another wallet, and a network that is down.
+
+**Not real:** the AI. `e2e-flow/support/ai-server.ts` speaks the OpenAI chat format and returns prepared answers. The browser wallet is a small
+stand-in with a real key and real signatures. Nothing else is replaced, and your own wallet and CLI settings are never used.
 
 ## Web explorer E2E
 
@@ -76,28 +100,15 @@ cd web-explorer && npx next build
 The E2E scenario "build is offline-safe: no Google Fonts anywhere in the build output" fails if any
 `.next` file references `fonts.googleapis.com` or `fonts.gstatic.com`.
 
-## Chat webview E2E (root)
+## Panel in a browser (root)
 
 ```bash
 npm run e2e:webview
 ```
 
-`e2e-webview/` renders the real HTML from `src/chat/html.ts` with the real `media/chat.js` and
-`media/chat.css` (served by a tiny local server; `cspSource` = that origin) in Chromium.
-`acquireVsCodeApi` is stubbed (posted messages are recorded) and extension messages are replayed
-with `window.postMessage`. Every scenario runs in a VS Code dark and light theme (body class +
-`--vscode-*` variables) and fails on any CSP violation, page error or console error.
-
-Scenarios: load + settings handshake, send/answer, a full agent-run replay (plan → generate → build
-error → fix → test → review → confirm deploy → done), cancel, error details + budget exhausted,
-provider/model switch, Insert acknowledgement (no echo), and untrusted messages (unknown type,
-oversize text, malformed preview, HTML in text). Screenshots: `docs/release/screens/webview-*.png`.
-
-The extension side of these events is tested in `src/chat/panel.test.ts` (vitest): a real
-`ChatPanel` behind a fake webview runs an Agent-mode request through the real pipeline with the
-scripted mock provider, a fake `cargo` and a temp workspace, and asserts the exact event sequence
-(stages, budget, build log, findings, receipt, runEnded), the preview-decline path, budget
-exhaustion, and that "Cancel run" aborts the in-flight provider request.
+`e2e-webview/` shows the real page (`src/chat/html.ts`, `media/`) in Chromium and replays the extension's messages. It covers first use, a whole
+run, approvals with the keyboard, errors, hostile messages, and an accessibility check with axe at 300 and 500 px in light, dark and high contrast.
+It fails on any blocked resource, page error or console error. `src/chat/panel.test.ts` tests the extension's side of the same messages.
 
 ## Extension host smoke test (root)
 

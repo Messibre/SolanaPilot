@@ -83,7 +83,7 @@ Respond with a JSON object that adheres strictly to this schema:
 }
 
 Constraints:
-1. programName: snake_case, starts with a letter, 3 to 32 characters.
+1. programName: snake_case, starts with a letter, 3 to 50 characters.
 2. description: at most 200 bytes. It is stored on-chain.
 3. If something is ambiguous, risky or holds other people's money without clear rules, set needsHumanReview to true and say why in "uncertainty".`;
 

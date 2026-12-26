@@ -201,6 +201,8 @@ describe("a deploy that did not work", () => {
   });
 });
 
+const entryOf = (registeredBy: string) => ({ entryAddress: "entry", programId: "x", registeredBy, name: "my_vault", description: "d", deployments: 0 });
+
 function fakeRegistry(existing?: Awaited<ReturnType<RegistryService["find"]>>) {
   return {
     find: vi.fn(async () => existing),
@@ -227,18 +229,60 @@ describe("the registry", () => {
   });
 
   it("records a new deployment for an entry of the same wallet", async () => {
-    const registry = fakeRegistry({ programId: "x", registeredBy: WALLET, name: "my_vault" });
+    const registry = fakeRegistry(entryOf(WALLET));
     await new FakeWorld({ registry }).run();
     expect(registry.recordDeployment).toHaveBeenCalled();
     expect(registry.register).not.toHaveBeenCalled();
   });
 
   it("says that another wallet has registered it, and that the deploy still worked", async () => {
-    const registry = fakeRegistry({ programId: "x", registeredBy: OTHER_WALLET, name: "my_vault" });
+    const registry = fakeRegistry(entryOf(OTHER_WALLET));
     const summary = await new FakeWorld({ registry }).run();
     expect(summary).toMatchObject({ outcome: "done", registered: undefined });
     expect(summary.deployed).toBeDefined();
     expect(summary.text).toContain("Another wallet");
+  });
+});
+
+describe("registering a program that is deployed already", () => {
+  const deployedWorld = async (registry: RegistryService) => {
+    const world = new FakeWorld({ registry });
+    await world.run({}, (request) => request.kind !== "register");
+    world.commands.length = 0;
+    world.asked.length = 0;
+    return world;
+  };
+  const noAi = new ScriptedClient({ plan: new MissingKeyError("gemini") });
+
+  it("registers without an AI, a build or another deploy", async () => {
+    const world = await deployedWorld(fakeRegistry());
+    const summary = await world.run({ intent: "register", client: noAi });
+    expect(summary).toMatchObject({ outcome: "done", registered: { signature: "reg" } });
+    expect(world.kinds()).toEqual(["register"]);
+    expect([...world.ran("anchor"), ...world.ran("solana", "program")]).toEqual([]);
+  });
+
+  it("sends nothing when it is registered already", async () => {
+    const registry = fakeRegistry(entryOf(WALLET));
+    const world = await deployedWorld(registry);
+    registry.recordDeployment.mockClear();
+    const summary = await world.run({ intent: "register", client: noAi });
+    expect(summary).toMatchObject({ outcome: "done", registered: { entryAddress: "entry" } });
+    expect(world.kinds()).toEqual([]);
+    expect(registry.recordDeployment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["it is not deployed", undefined, "Deploy it first"],
+    ["it belongs to another wallet", { upgradeAuthority: OTHER_WALLET }, "another wallet"],
+  ])("refuses when %s", async (_name, state, text) => {
+    const registry = fakeRegistry();
+    const world = await deployedWorld(registry);
+    world.chain.programState = async () => state;
+    const summary = await world.run({ intent: "register", client: noAi });
+    expect(summary.outcome).toBe("failed");
+    expect(summary.text).toContain(text);
+    expect(registry.register).not.toHaveBeenCalled();
   });
 });
 

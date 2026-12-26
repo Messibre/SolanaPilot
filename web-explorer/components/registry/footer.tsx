@@ -1,6 +1,5 @@
-import { getSolanaExplorerUrl } from "@/lib/mock-data";
+import { NETWORK, getSolanaExplorerUrl } from "@/lib/format";
 
-const CURRENT_YEAR = 2026;
 const PROGRAM_ID = "HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa";
 
 export function Footer() {
@@ -13,7 +12,7 @@ export function Footer() {
           <div className="text-center sm:text-left">
             <p className="font-semibold text-foreground text-sm">SolanaPilot Registry</p>
             <p className="text-xs text-text-muted mt-0.5">
-              Anchor 1.2.2 on Solana devnet
+              On Solana {NETWORK}
             </p>
           </div>
 
@@ -33,7 +32,7 @@ export function Footer() {
         </div>
 
         <div className="mt-4 pt-4 border-t border-border text-center text-[11px] text-text-muted">
-          &copy; {CURRENT_YEAR} SolanaPilot. All program registrations verifiable on-chain.
+          &copy; {new Date().getFullYear()} SolanaPilot. Registry entries are on-chain. Their names, descriptions and numbers come from the people who registered them.
         </div>
       </div>
     </footer>

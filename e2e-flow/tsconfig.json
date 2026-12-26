@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true, "lib": ["ES2022", "DOM", "DOM.Iterable"] },
+  "include": ["**/*.ts", "../e2e-webview/**/*.ts"],
+  "exclude": []
+}

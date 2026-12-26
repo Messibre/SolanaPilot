@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - The flow is real (2026-12-24)
+
+Proof: `npm run e2e:flow` and `docs/READINESS.md`.
+
+### Now real, was simulated
+- **Registering.** The old client returned a made-up signature. The new one sends a transaction, waits for the network and reads the entry
+  back before it says "registered". New command: **Register Program**.
+- **Tests.** AI-written tests are shown, written and run on a private local network. Before, they were asked for and thrown away.
+- **Build.** `anchor build` instead of `cargo check`, up to 30 minutes, with live output and a working stop.
+- **Explorer.** Demo programs are gone. When the network is down you see the last good registry with its time, or a clear message.
+
+### Changed
+- One run for chat and commands, from the idea to the registry. Tests and review read the current files.
+- The panel is in the side bar, so a diff no longer covers the question about it.
+- The explorer says **Registered by** instead of Authority, shows descriptions, and says that names, descriptions and numbers come from that person.
+  The totals of self-reported deployments and instructions are gone, also from `/api/programs`. New there: `readAt` and `isStale`.
+- Limits are those of the registry program: name 50 characters, description 200 bytes, version 20 bytes, 50 instructions.
+- Current model names, all in `src/ai/models.ts`. Every setting works, the others are removed.
+- Publisher is `messibre`. The old name was not valid, so the extension could not be packaged.
+
+### Removed
+- `src/registryClient.ts` and the simulated client in `src/registry/`, with their tests (they checked the simulation). `client.test.ts` replaces them.
+- The totals and demo rows of the explorer, with their checks.
+
 ## [Unreleased] - Safety (2026-12-24)
 
 What changed, and why, for people who use or run SolanaPilot. Proof and limits: `docs/SECURITY.md`.

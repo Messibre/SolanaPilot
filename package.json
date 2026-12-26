@@ -56,6 +56,12 @@
         "icon": "$(rocket)"
       },
       {
+        "command": "solanaPilot.registerProgram",
+        "title": "Register Program",
+        "category": "SolanaPilot",
+        "icon": "$(add)"
+      },
+      {
         "command": "solanaPilot.generateFrontend",
         "title": "Create Web App",
         "category": "SolanaPilot",
@@ -99,6 +105,25 @@
         "icon": "$(export)"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "solanaPilot",
+          "title": "SolanaPilot",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "solanaPilot": [
+        {
+          "type": "webview",
+          "id": "solanaPilot.panel",
+          "name": "SolanaPilot",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "solanaPilot.openChat",
@@ -255,8 +280,8 @@
     "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src --ext ts",
+    "typecheck": "tsc --noEmit && tsc -p e2e-flow",
+    "lint": "eslint src e2e-flow e2e-webview --ext ts",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
@@ -264,6 +289,7 @@
     "verify": "npm run typecheck && npm run lint && npm run check:boundaries && npm run check:secrets && npm run check:adrs && npm run check:idl-sync && npm run test",
     "check:idl-sync": "node scripts/check-idl-sync.mjs",
     "e2e:webview": "playwright test -c e2e-webview/playwright.config.ts",
+    "e2e:flow": "playwright test -c e2e-flow/playwright.config.ts",
     "test:host": "npm run esbuild-base && esbuild src/test-host/run.ts src/test-host/suite.ts --bundle --outdir=out/test-host --external:vscode --external:@vscode/test-electron --format=cjs --platform=node --target=node18 && node out/test-host/run.js",
     "package": "vsce package"
   },

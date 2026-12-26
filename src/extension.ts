@@ -9,8 +9,8 @@ import { exportRunReceipt, JsonlFileSink, OutputChannelSink } from "./vscodeAdap
 import { createStatusBar, updateStatusBar } from "./vscodeAdapters/statusBar";
 import type { ProviderId } from "./core/validation";
 
-async function exportReceipt(): Promise<void> {
-  const receipt = ChatPanel.lastReceipt;
+async function exportReceipt(panel: ChatPanel): Promise<void> {
+  const receipt = panel.lastReceipt;
   if (!receipt) {
     void vscode.window.showInformationMessage("There is no run to save yet. Build a program first.");
     return;
@@ -25,9 +25,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const statusBar = createStatusBar(context);
   registerDiffView(context);
 
-  const openPanel = (): ChatPanel => ChatPanel.createOrShow(context, { logger });
+  const panel = new ChatPanel(context, { logger });
   const commands: Record<string, (...args: unknown[]) => unknown> = {
-    openChat: () => void openPanel(),
+    openChat: () => panel.show(),
     generateProgram: async () => {
       const idea = await vscode.window.showInputBox({
         title: "Build a Solana program",
@@ -35,28 +35,33 @@ export function activate(context: vscode.ExtensionContext): void {
         placeHolder: "A tip jar where only the owner can take out the money",
         ignoreFocusOut: true,
       });
-      if (idea?.trim()) await openPanel().start(idea.trim(), "create");
+      if (idea?.trim()) await panel.start(idea.trim(), "create");
     },
-    deployToDevnet: () => openPanel().start("Deploy my program", "deploy"),
-    generateFrontend: () => openPanel().start("Create a web app for my program", "frontend"),
+    deployToDevnet: () => panel.start("Deploy my program", "deploy"),
+    registerProgram: () => panel.start("Register my program", "register"),
+    generateFrontend: () => panel.start("Create a web app for my program", "frontend"),
     setApiKey: (provider) => setApiKey(context.secrets, provider as ProviderId | undefined),
     removeApiKey: () => removeApiKey(context.secrets),
     selectProviderAndModel: () => selectProvider(),
     testConnection: () => testConnection(context.secrets),
-    checkTools: () => openPanel().refreshTools(),
+    checkTools: async () => {
+      await panel.show();
+      await panel.refreshTools();
+    },
     showLogs: () => channel.show(true),
-    exportReceipt,
+    exportReceipt: () => exportReceipt(panel),
   };
 
   context.subscriptions.push(
     channel,
+    vscode.window.registerWebviewViewProvider(ChatPanel.viewId, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration("solanaPilot")) return;
       updateStatusBar(statusBar);
-      ChatPanel.refresh();
+      panel.refresh();
     }),
-    context.secrets.onDidChange(() => ChatPanel.refresh()),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => ChatPanel.refresh()),
+    context.secrets.onDidChange(() => panel.refresh()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => panel.refresh()),
     ...Object.entries(commands).map(([name, run]) => vscode.commands.registerCommand(`solanaPilot.${name}`, run)),
   );
 }

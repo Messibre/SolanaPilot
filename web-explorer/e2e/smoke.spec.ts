@@ -5,11 +5,10 @@ test.describe("harness smoke", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /registry explorer/i })).toBeVisible();
 
-    // Every seeded (IDL-encoded) entry is shown, and the page is not in demo mode.
+    // Every seeded (IDL-encoded) entry is shown.
     for (const entry of seededRegistry) {
       await expect(page.getByText(entry.programName, { exact: true }).first()).toBeVisible();
     }
-    await expect(page.getByText(/demo data/i)).toHaveCount(0);
 
     // A program name containing HTML renders as text, never as markup.
     await expect(page.locator('img[src="x"]')).toHaveCount(0);

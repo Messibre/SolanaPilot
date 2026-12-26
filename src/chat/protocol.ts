@@ -22,7 +22,7 @@ const id = z.string().min(1).max(100);
 /** Buttons in the panel that start something outside of it. */
 export const PanelActionSchema = z.enum([
   "setKey", "testConnection", "checkTools", "installHelp", "openFolder", "openSettings",
-  "showLogs", "exportReceipt", "deploy", "frontend", "startApp", "openExplorer", "getSol",
+  "showLogs", "exportReceipt", "deploy", "register", "frontend", "startApp", "openExplorer", "getSol",
 ]);
 export type PanelAction = z.infer<typeof PanelActionSchema>;
 

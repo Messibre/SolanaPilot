@@ -1,13 +1,17 @@
 import { test, expect } from "./fixtures";
 
+/** The RPC connection is reset on purpose. */
+const NETWORK_ERRORS = /503 .*\/api\/programs|Failed to load resource|ERR_CONNECTION|ERR_EMPTY_RESPONSE|fetch failed|other side closed|ECONNRESET|socket hang up/i;
+
 test.describe("registry data states (T-082)", () => {
   test("seeded RPC: every IDL-encoded entry is decoded and shown as live data", async ({ page, seededRegistry }) => {
     await page.goto("/");
     for (const entry of seededRegistry) {
       await expect(page.getByText(entry.programName, { exact: true }).first()).toBeVisible();
     }
-    await expect(page.getByText("Devnet Live")).toBeVisible();
-    await expect(page.getByRole("status", { name: /demo mode banner/i })).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "Registered by" })).toBeVisible();
+    await expect(page.getByText("Nobody has checked them")).toBeVisible();
+    await expect(page.getByText("does not answer right now")).toHaveCount(0);
   });
 
   test("corrupt account: good rows stay, notice says one entry could not be read", async ({ page, mockRpc, seededRegistry }) => {
@@ -17,17 +21,27 @@ test.describe("registry data states (T-082)", () => {
     for (const entry of seededRegistry) {
       await expect(page.getByText(entry.programName, { exact: true }).first()).toBeVisible();
     }
-    await expect(page.getByRole("status", { name: /demo mode banner/i })).toHaveCount(0);
   });
 
-  test("RPC down: demo banner says RPC unreachable", async ({ page, mockRpc, logGuard }) => {
-    // The RPC connection is reset on purpose; the resulting network errors are expected here.
-    logGuard.allow(/503 .*\/api\/programs|Failed to load resource|ERR_CONNECTION|ERR_EMPTY_RESPONSE|fetch failed|other side closed|ECONNRESET|socket hang up/i);
-    await mockRpc.setMode("down");
+  test("RPC down: the last good registry stays, with its time", async ({ page, mockRpc, seededRegistry, logGuard }) => {
+    logGuard.allow(NETWORK_ERRORS);
     await page.goto("/");
-    const banner = page.getByRole("status", { name: /demo mode banner/i });
-    await expect(banner).toBeVisible({ timeout: 30_000 });
-    await expect(banner).toContainText("RPC unreachable");
-    await expect(banner).toContainText(/not real on-chain data/i);
+    await expect(page.getByText(seededRegistry[0].programName, { exact: true }).first()).toBeVisible();
+    await mockRpc.setMode("down");
+    await page.reload();
+    const notice = page.getByRole("status").filter({ hasText: "does not answer right now" });
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d\d-\d\dT/);
+    await expect(page.getByText(seededRegistry[0].programName, { exact: true }).first()).toBeVisible();
+  });
+
+  test("no data at all: the page says so and shows no program", async ({ page, logGuard }) => {
+    logGuard.allow(NETWORK_ERRORS);
+    await page.route("**/api/programs?*", (route) =>
+      route.fulfill({ status: 503, json: { error: { code: "rpc_unreachable", message: "x" } } }),
+    );
+    await page.goto("/");
+    await expect(page.getByRole("alert").filter({ hasText: "The Solana network does not answer" })).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
   });
 });

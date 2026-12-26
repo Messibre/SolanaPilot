@@ -169,7 +169,22 @@ describe("the shared registry read", () => {
     expect(state.calls).toBe(1);
     state.down = false;
     t = 10_000;
-    expect(await read()).toEqual({ entries: [], skipped: 0 });
+    expect(await read()).toMatchObject({ entries: [], skipped: 0, isStale: false });
+  });
+
+  it("serves the last good read with its time while the RPC is down, and says that it is old", async () => {
+    let t = 0;
+    const { rpc, state } = fakeRpc();
+    const read = createRegistryReader({ rpc, network: "devnet", cacheMs: 30_000, now: () => t });
+    await read();
+    state.down = true;
+    t = 60_000;
+    expect(await read()).toEqual({ entries: [], skipped: 0, isStale: true, readAt: new Date(0).toISOString() });
+    await read();
+    expect(state.calls).toBe(2);
+    state.down = false;
+    t = 120_000;
+    expect(await read()).toMatchObject({ isStale: false, readAt: new Date(t).toISOString() });
   });
 
   it("refuses an RPC of another network, whatever its address says", async () => {

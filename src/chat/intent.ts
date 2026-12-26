@@ -9,11 +9,13 @@ const CREATE = /\b(create|generate|write|scaffold|make|build|implement|develop|s
 const NEW_THING = /\b(program|contract|smart contract|vault|escrow|counter|token|staking|voting|game|dapp|project)\b/;
 const CHANGE = /\b(fix|update|modify|change|improve|refactor|rewrite|edit|add|remove|rename|extend)\b/;
 const DEPLOY = /\b(deploy|redeploy|ship)\b/;
+const REGISTER = /^(please )?(register|add .* to the registry)\b/;
 const FRONTEND = /\b(frontend|front-end|front end|web ?app|react|website|ui)\b/;
 
 export function detectIntent(message: string, hasPrograms: boolean): ChatIntent {
   const text = message.toLowerCase().trim();
   if (QUESTION.test(text)) return "talk";
+  if (REGISTER.test(text) && hasPrograms) return "register";
   if (FRONTEND.test(text) && (CREATE.test(text) || CHANGE.test(text))) return "frontend";
   // "Create a counter and deploy it" is a new program: a run offers to deploy at the end anyway.
   if (CREATE.test(text) && (NEW_THING.test(text) || !DEPLOY.test(text))) return "create";
@@ -27,5 +29,5 @@ export function detectIntent(message: string, hasPrograms: boolean): ChatIntent 
 export function needsBuildMode(message: string): boolean {
   const text = message.toLowerCase().trim();
   if (QUESTION.test(text)) return false;
-  return DEPLOY.test(text) || (CREATE.test(text) && (NEW_THING.test(text) || FRONTEND.test(text)));
+  return DEPLOY.test(text) || REGISTER.test(text) || (CREATE.test(text) && (NEW_THING.test(text) || FRONTEND.test(text)));
 }

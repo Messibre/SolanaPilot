@@ -36,6 +36,7 @@ export function resultItems(summary: RunSummary): LabelValue[] {
   add("Address", summary.deployed ? summary.programId : undefined);
   add("Network", summary.deployed?.cluster);
   add("Deploy transaction", summary.deployed?.signature);
+  add("Registry transaction", summary.registered?.signature);
   add("Registry entry", summary.registered?.entryAddress);
   add("Files written", summary.filesWritten.length > 0 ? String(summary.filesWritten.length) : undefined);
   add("Fixes", summary.fixRounds > 0 ? String(summary.fixRounds) : undefined);
@@ -48,6 +49,7 @@ export function resultItems(summary: RunSummary): LabelValue[] {
 export function resultActions(summary: RunSummary): ActionButton[] {
   const actions: ActionButton[] = [];
   if (summary.deployed?.cluster === "devnet") actions.push({ action: "openExplorer", label: "See it on-chain" });
+  if (summary.deployed && !summary.registered) actions.push({ action: "register", label: "Add to the registry" });
   if (summary.outcome === "done" && !summary.deployed) actions.push({ action: "deploy", label: "Deploy" });
   if (summary.outcome === "done" && summary.programName) actions.push({ action: "frontend", label: "Create a web app" });
   actions.push({ action: "exportReceipt", label: "Save a report" });

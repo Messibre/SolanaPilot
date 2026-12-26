@@ -1,26 +1,20 @@
 /**
- * Registry validation schemas.
- * Strictly adheres to Agent.md §10.
+ * What the on-chain registry accepts (programs/registry/src/lib.rs). Checked here first, so a wrong
+ * value costs no transaction.
  * Boundary constraint: Zero vscode imports allowed.
  */
 
 import { z } from "zod";
-import { pubkeySchema, programNameSchema } from "../core/validation";
+import { descriptionSchema, pubkeySchema, REGISTRY_LIMITS } from "../core/validation";
 
-export const registerProgramInputSchema = z.object({
-  programId: pubkeySchema,
-  programName: programNameSchema,
-  description: z
-    .string()
-    .trim()
-    .min(1, "Description cannot be empty")
-    .max(2000, "Description cannot exceed 2000 characters"),
-  instructionCount: z
-    .number()
-    .int("Instruction count must be an integer")
-    .min(1, "Instruction count must be at least 1")
-    .max(50, "Instruction count must not exceed 50"),
-  generatorVersion: z.string().trim().max(32).default("1.0.0"),
-});
+export const registrationSchema = z
+  .object({
+    programId: pubkeySchema,
+    name: z.string().max(REGISTRY_LIMITS.nameBytes).regex(/^[a-z][a-z0-9_]*$/, "The name must be snake_case"),
+    description: descriptionSchema,
+    instructionCount: z.number().int().min(1).max(REGISTRY_LIMITS.instructions),
+    generatorVersion: z.string().min(1).max(REGISTRY_LIMITS.versionBytes).regex(/^[\x20-\x7e]+$/),
+  })
+  .strict();
 
-export type ValidatedRegisterProgramInput = z.infer<typeof registerProgramInputSchema>;
+export type Registration = z.infer<typeof registrationSchema>;

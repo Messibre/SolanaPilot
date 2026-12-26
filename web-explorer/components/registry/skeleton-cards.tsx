@@ -29,21 +29,3 @@ export function SkeletonGrid() {
     </div>
   );
 }
-
-export function SkeletonStats() {
-  return (
-    <div
-      className="grid grid-cols-3 gap-3"
-      role="status"
-      aria-label="Loading statistics"
-      aria-busy="true"
-    >
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="rounded-lg border border-border bg-surface p-4 space-y-2">
-          <div className="h-3.5 w-16 rounded bg-surface-2 animate-pulse" />
-          <div className="h-7 w-12 rounded bg-surface-2 animate-pulse" />
-        </div>
-      ))}
-    </div>
-  );
-}
