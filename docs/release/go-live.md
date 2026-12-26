@@ -5,7 +5,7 @@ automatically: Vercel, GitHub OAuth, the Marketplace publisher and all keys belo
 
 ## 0. Devnet program and the deploy workflow
 
-**State on 2026-12-09.** Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
+**State on 2026-12-09, before the upgrade of that evening.** Run 48404756363 then put the SBPF v3 build on devnet at slot 531314355 (see [deployments.md](../deployments.md)). Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
 - Its upgrade authority is `9K7gwEsQvuRAu7J5Rd6jo2VmhTPhtc8MZAv3D9fZWjG9`, your local Solana CLI wallet.
 - It was last deployed at slot 519298165.
 - Its bytes are **identical** to the local build in `target/deploy/`; this was checked by sha256.
@@ -40,7 +40,8 @@ The deploy step also generated a new, unfunded keypair on every run.
 
 The check step was dry-run against devnet on 2026-12-09 with your public address. It correctly
 reported "unchanged", "changed and 100 bytes larger" (balance 4.2 SOL, needs about 0.71) and "wrong
-key". The GitHub run itself has **not** run yet.
+key". The first successful run was 48404756363, with the version of the workflow from that day. The version here has built and tested on GitHub, but its
+deploy job has not run yet.
 
 **What you need to do (once):**
 1. In GitHub, go to repo → Settings → Environments → `devnet` → Add environment secret, and
@@ -57,9 +58,8 @@ key". The GitHub run itself has **not** run yet.
    every devnet upgrade waits for your click.
    Also check that no branch named `deploy` may use this environment: the old workflow, which is still in the git history, upgraded devnet after a
    push to such a branch.
-4. Do not start the workflow "to try it". The program on devnet is an older SBPF v0 build, so its bytes differ and **the run upgrades
-   devnet**. Start it only when you want that, and first save the current program with
-   `solana program dump HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa registry-before.so --url devnet`.
+4. The program that is live since 2026-12-09 is the same as the build of this code (sha256 `d356dbe54d0295cc2c3de133276792497f0908e0f405c7b3740c0d6b097a83c7`), so a run of the workflow says "already equals this build" and changes nothing.
+   This ends when `programs/` changes, for example with the branch `fix/registry-ownership`. From then on **a run upgrades devnet**.
 
 **Devnet only accepts SBPF v3 programs now (found 2026-12-09).** The first real deploy run (48385305641)
 built the program and wrote the upgrade buffer, then devnet rejected the upgrade. Simulating the same
@@ -77,7 +77,7 @@ CI proves the binary is SBPF v3 and passes the registry tests (see BLOCKERS.md).
 The workflow now refuses a build the cluster would reject **before** writing any buffer. If an upgrade
 fails anyway, it closes the deployer's buffers so their SOL returns.
 
-The failed run left buffer `7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm` holding 0.60 SOL. You can
+It is not known if this buffer still exists. The failed run left buffer `7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm` holding 0.60 SOL. You can
 reclaim it with `solana program close 7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm --url devnet`.
 
 ## 1. Vercel (web explorer)
