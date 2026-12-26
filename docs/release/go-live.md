@@ -58,8 +58,8 @@ deploy job has not run yet.
    every devnet upgrade waits for your click.
    Also check that no branch named `deploy` may use this environment: the old workflow, which is still in the git history, upgraded devnet after a
    push to such a branch.
-4. The program that is live since 2026-12-09 is the same as the build of this code (sha256 `d356dbe54d0295cc2c3de133276792497f0908e0f405c7b3740c0d6b097a83c7`), so a run of the workflow says "already equals this build" and changes nothing.
-   This ends when `programs/` changes, for example with the branch `fix/registry-ownership`. From then on **a run upgrades devnet**.
+4. The program of this branch is **not** the one that is live since 2026-12-09, so **a run of the workflow upgrades devnet**. Start it only when you want
+   that, and follow [REGISTRY-UPGRADE.md](../REGISTRY-UPGRADE.md).
 
 **Devnet only accepts SBPF v3 programs now (found 2026-12-09).** The first real deploy run (48385305641)
 built the program and wrote the upgrade buffer, then devnet rejected the upgrade. Simulating the same

@@ -4,6 +4,7 @@ import { BN, BorshCoder, type Idl } from "@anchor-lang/core";
 import { Keypair, PublicKey, Transaction, type Connection } from "@solana/web3.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import idl from "../../idl/solanapilot_registry.json";
+import { programDataAddress } from "../deploy/chain";
 import { PUBLIC_GENESIS } from "../deploy/target";
 import type { DeployTarget } from "../deploy/types";
 import { tempFolder } from "../test-support/fakeRun";
@@ -86,6 +87,24 @@ describe("registering", () => {
     expect((await client.find(programId))?.deployments).toBe(1);
   });
 
+  it("takes over an entry that another wallet made", async () => {
+    await network.store(Keypair.generate().publicKey);
+    await client.takeOver(input);
+    expect((await client.find(programId))?.registeredBy).toBe(target.walletAddress);
+  });
+
+  it("proves to the registry who controls the program", async () => {
+    await client.register(input);
+    await client.recordDeployment(programId);
+    await client.takeOver(input);
+    const id = new PublicKey(programId);
+    for (const { instructions } of network.sent) {
+      const accounts = instructions[0].keys.map((key) => key.pubkey.toBase58());
+      expect(accounts).toEqual(expect.arrayContaining([programId, programDataAddress(id).toBase58()]));
+      expect(instructions[0].keys.filter((key) => key.isSigner).every((key) => key.pubkey.equals(wallet.publicKey))).toBe(true);
+    }
+  });
+
   it("knows what it costs", async () => {
     expect(await client.registerCostLamports(false)).toBe((380 + 128) * 6960 + 5000);
     expect(await client.registerCostLamports(true)).toBe(5000);
@@ -115,6 +134,7 @@ describe("it never says registered when it is not", () => {
   it.each([
     ["Allocate: account Address { x } already in use", /already registered/],
     ["Simulation failed. custom program error: 0x1771", /Program name must be snake_case/],
+    ["Simulation failed. custom program error: 0xbc2", /older than this extension/],
     ["fetch failed", /did not answer/],
   ])("explains: %s", async (message, text) => {
     network.sendError = message;

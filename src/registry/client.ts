@@ -9,7 +9,7 @@ import { PublicKey, Transaction, TransactionInstruction, type AccountMeta, type 
 import idl from "../../idl/solanapilot_registry.json";
 import type { RegistryEntry, RegistryReceipt, RegistryService } from "../agent/host";
 import { ConfigError, ProviderError, RegistryMissingError, SolanaPilotError, ToolCrashedError } from "../core/errors";
-import { createConnection } from "../deploy/chain";
+import { createConnection, programDataAddress } from "../deploy/chain";
 import { assertGenesis } from "../deploy/target";
 import type { DeployTarget } from "../deploy/types";
 import { redactString } from "../security/redact";
@@ -21,10 +21,14 @@ const SYSTEM_PROGRAM_ID = new PublicKey("11111111111111111111111111111111");
 /** 8 + ProgramEntry::INIT_SPACE in programs/registry/src/lib.rs. */
 const ENTRY_BYTES = 380;
 const FEE_LAMPORTS = 5_000;
+/** Anchor's error AccountNotSigner. */
+const ACCOUNT_NOT_SIGNER = 3010;
 const POLL_MS = 1_000;
 const READ_BACK_ATTEMPTS = 10;
 
 const coder = new BorshCoder(idl as Idl);
+
+type InstructionName = "register_program" | "log_deployment" | "reclaim_program_entry";
 
 interface RawEntry {
   program_id: PublicKey;
@@ -79,36 +83,21 @@ export class RegistryClient implements RegistryService {
 
   public async register(input: Omit<Registration, "generatorVersion">): Promise<RegistryReceipt> {
     const data = registrationSchema.parse({ ...input, generatorVersion: this.options.version });
-    const signature = await this.send(
-      "register_program",
-      {
-        program_id: new PublicKey(data.programId),
-        program_name: data.name,
-        description: data.description,
-        instruction_count: data.instructionCount,
-        generator_version: data.generatorVersion,
-      },
-      [
-        { pubkey: entryAddress(data.programId), isWritable: true, isSigner: false },
-        { pubkey: this.wallet, isWritable: true, isSigner: true },
-        { pubkey: SYSTEM_PROGRAM_ID, isWritable: false, isSigner: false },
-      ],
-      await this.registerCostLamports(false),
-    );
+    const args = { program_id: new PublicKey(data.programId), ...metadata(data) };
+    const signature = await this.send("register_program", data.programId, args, await this.registerCostLamports(false));
+    return this.readBack(data.programId, signature, (entry) => entry.name === data.name && entry.description === data.description);
+  }
+
+  /** Takes over the entry of a program that this wallet controls and somebody else registered. */
+  public async takeOver(input: Omit<Registration, "generatorVersion">): Promise<RegistryReceipt> {
+    const data = registrationSchema.parse({ ...input, generatorVersion: this.options.version });
+    const signature = await this.send("reclaim_program_entry", data.programId, metadata(data), FEE_LAMPORTS);
     return this.readBack(data.programId, signature, (entry) => entry.name === data.name && entry.description === data.description);
   }
 
   public async recordDeployment(programId: string): Promise<RegistryReceipt> {
     const before = (await this.find(programId))?.deployments ?? 0;
-    const signature = await this.send(
-      "log_deployment",
-      {},
-      [
-        { pubkey: entryAddress(programId), isWritable: true, isSigner: false },
-        { pubkey: this.wallet, isWritable: false, isSigner: true },
-      ],
-      FEE_LAMPORTS,
-    );
+    const signature = await this.send("log_deployment", programId, {}, FEE_LAMPORTS);
     return this.readBack(programId, signature, (entry) => entry.deployments > before);
   }
 
@@ -116,7 +105,27 @@ export class RegistryClient implements RegistryService {
     return new PublicKey(this.options.target.walletAddress);
   }
 
-  private async send(instruction: string, args: object, keys: AccountMeta[], costLamports: number): Promise<string> {
+  /** The accounts of an instruction, in the order and with the rights that the IDL says. */
+  private accounts(instruction: InstructionName, programId: string): AccountMeta[] {
+    const program = new PublicKey(programId);
+    const addresses: Record<string, PublicKey> = {
+      program_entry: entryAddress(programId),
+      program,
+      program_data: programDataAddress(program),
+      creator: this.wallet,
+      authority: this.wallet,
+      payer: this.wallet,
+      system_program: SYSTEM_PROGRAM_ID,
+    };
+    const { accounts } = (idl as Idl).instructions.find((i) => i.name === instruction) ?? { accounts: [] };
+    return accounts.map((account) => {
+      if (!("name" in account) || "accounts" in account) throw new ConfigError("The registry description of this extension is damaged.");
+      return { pubkey: addresses[account.name], isWritable: account.writable === true, isSigner: account.signer === true };
+    });
+  }
+
+  private async send(instruction: InstructionName, programId: string, args: object, costLamports: number): Promise<string> {
+    const keys = this.accounts(instruction, programId);
     const { target } = this.options;
     const signer = openWallet(target);
     assertGenesis(target.cluster, await this.call("check the network", () => this.connection.getGenesisHash()));
@@ -169,11 +178,19 @@ export class RegistryClient implements RegistryService {
   }
 }
 
+function metadata(data: Registration) {
+  return { program_name: data.name, description: data.description, instruction_count: data.instructionCount, generator_version: data.generatorVersion };
+}
+
 /** Turns an error of the network or the registry program into one sentence. */
 function explain(what: string, err: unknown): SolanaPilotError {
   const message = err instanceof Error ? err.message : String(err);
   if (/already in use/.test(message)) return new ConfigError("This program is already registered.");
   const code = /custom program error: 0x([0-9a-f]+)/i.exec(message)?.[1];
+  // Our transactions are always signed, so only a registry that expects other accounts can say this.
+  if (code && parseInt(code, 16) === ACCOUNT_NOT_SIGNER) {
+    return new ConfigError("The registry on this network is older than this extension. Nothing was sent. Try again after the registry was upgraded.");
+  }
   const known = code && idl.errors.find((e) => e.code === parseInt(code, 16));
   if (known) return new ToolCrashedError(`The registry refused it: ${known.msg}.`);
   if (/simulation failed/i.test(message)) return new ToolCrashedError(`The registry refused the transaction: ${redactString(message).slice(0, 300)}`);

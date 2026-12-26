@@ -12,6 +12,9 @@
       "docs": [
         "Close a program entry and reclaim rent (ONLY creator can close)",
         "",
+        "Does not check the upgrade authority, so a creator can always get the rent back, even after",
+        "the program is closed, made immutable or transferred.",
+        "",
         "# Security",
         "- Prevents anyone from censoring others' entries (enforced via has_one = creator)",
         "- Returns rent safely to the creator (close = creator)",
@@ -70,7 +73,8 @@
         "Increment usage counter when someone deploys a registered program",
         "",
         "# Security",
-        "- ONLY the original creator can log deployments (enforced via account constraint + require!)",
+        "- ONLY the creator can log deployments (enforced via account constraint + require!)",
+        "- The creator must still be the program's upgrade authority",
         "- Uses checked arithmetic to prevent overflow",
         "- Emits DeploymentLoggedEvent"
       ],
@@ -113,21 +117,122 @@
         {
           "name": "authority",
           "docs": [
-            "The authority must be the original creator to prevent spam"
+            "The authority must be the creator to prevent spam"
           ],
           "signer": true
+        },
+        {
+          "name": "program",
+          "docs": [
+            "The registered program"
+          ]
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "The ProgramData account of `program`"
+          ]
         }
       ],
       "args": []
     },
     {
-      "name": "register_program",
+      "name": "reclaim_program_entry",
       "docs": [
-        "Register a newly generated program in the global registry",
+        "Take over an entry whose stored creator no longer controls the program",
+        "",
+        "This covers a squatted entry and a program whose upgrade authority moved to a new key.",
         "",
         "# Security",
-        "- Validates program_id is a real deployed program (not system program or sysvars)",
-        "- Validates all string inputs for length and format",
+        "- Only the program's current upgrade authority can reclaim, and only from a different creator",
+        "- Replaces every field except `program_id` and `bump`, so nothing the old creator wrote stays",
+        "- The rent stays in the entry. The new creator gets it when they close the entry, and the",
+        "previous creator gets nothing back",
+        "- Emits ProgramEntryReclaimed"
+      ],
+      "discriminator": [
+        212,
+        245,
+        138,
+        183,
+        182,
+        82,
+        203,
+        56
+      ],
+      "accounts": [
+        {
+          "name": "program_entry",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "program_entry.program_id",
+                "account": "ProgramEntry"
+              }
+            ]
+          }
+        },
+        {
+          "name": "program",
+          "docs": [
+            "The registered program"
+          ]
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "The ProgramData account of `program`"
+          ]
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "The current upgrade authority of `program`. Becomes the creator of the entry."
+          ],
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "program_name",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "instruction_count",
+          "type": "u8"
+        },
+        {
+          "name": "generator_version",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "register_program",
+      "docs": [
+        "Register a program in the global registry",
+        "",
+        "# Security",
+        "- Only the program's current upgrade authority can register it (see `require_upgrade_authority`)",
+        "- Validates all metadata for length and format",
         "- Uses PDA seeds [b\"program\", program_id] to prevent duplicate registrations",
         "- Emits ProgramRegisteredEvent for off-chain indexing"
       ],
@@ -167,7 +272,29 @@
           }
         },
         {
+          "name": "program",
+          "docs": [
+            "The program to register. Must be the `program_id` argument."
+          ]
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "The ProgramData account of `program`, which stores the upgrade authority"
+          ]
+        },
+        {
           "name": "creator",
+          "docs": [
+            "The upgrade authority of `program`. Becomes the creator of the entry."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the rent. Separate from `creator`, so that a PDA or multisig can be the creator."
+          ],
           "writable": true,
           "signer": true
         },
@@ -205,7 +332,9 @@
         "Update program metadata (description, instruction count)",
         "",
         "# Security",
-        "- ONLY the original creator can update (enforced via has_one = creator constraint)",
+        "- ONLY the creator can update (enforced via has_one = creator constraint)",
+        "- The creator must still be the program's upgrade authority",
+        "- Rejects a call that changes nothing, so `last_updated` always marks a real change",
         "- Validates new input lengths and bounds",
         "- Emits ProgramInfoUpdatedEvent"
       ],
@@ -250,6 +379,18 @@
           "signer": true,
           "relations": [
             "program_entry"
+          ]
+        },
+        {
+          "name": "program",
+          "docs": [
+            "The registered program"
+          ]
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "The ProgramData account of `program`"
           ]
         }
       ],
@@ -312,6 +453,19 @@
       ]
     },
     {
+      "name": "ProgramEntryReclaimed",
+      "discriminator": [
+        96,
+        209,
+        30,
+        167,
+        91,
+        8,
+        146,
+        77
+      ]
+    },
+    {
       "name": "ProgramInfoUpdatedEvent",
       "discriminator": [
         181,
@@ -342,7 +496,7 @@
     {
       "code": 6000,
       "name": "InvalidProgramId",
-      "msg": "Program ID is invalid (cannot be system program or sysvar)"
+      "msg": "Program ID is invalid: it must match the program account and be an upgradeable program"
     },
     {
       "code": 6001,
@@ -357,7 +511,7 @@
     {
       "code": 6003,
       "name": "DescriptionTooLong",
-      "msg": "Description exceeds 200 character limit"
+      "msg": "Description exceeds 200 byte limit"
     },
     {
       "code": 6004,
@@ -372,7 +526,7 @@
     {
       "code": 6006,
       "name": "GeneratorVersionTooLong",
-      "msg": "Generator version exceeds 20 character limit"
+      "msg": "Generator version exceeds 20 byte limit"
     },
     {
       "code": 6007,
@@ -383,6 +537,31 @@
       "code": 6008,
       "name": "Unauthorized",
       "msg": "Unauthorized: only the creator can perform this action"
+    },
+    {
+      "code": 6009,
+      "name": "ProgramDataMismatch",
+      "msg": "The program data account does not belong to the program"
+    },
+    {
+      "code": 6010,
+      "name": "NotUpgradeAuthority",
+      "msg": "Signer is not the current upgrade authority of the program"
+    },
+    {
+      "code": 6011,
+      "name": "AlreadyCreator",
+      "msg": "Signer is already the creator of this entry"
+    },
+    {
+      "code": 6012,
+      "name": "NothingToUpdate",
+      "msg": "Nothing to update: pass a description or an instruction count"
+    },
+    {
+      "code": 6013,
+      "name": "UnsafeCharacters",
+      "msg": "Text contains a control character or a bidirectional formatting character"
     }
   ],
   "types": [
@@ -466,6 +645,37 @@
           {
             "name": "creator",
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProgramEntryReclaimed",
+      "docs": [
+        "The upgrade authority took over an entry from `previous_creator`"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "program_id",
+            "type": "pubkey"
+          },
+          {
+            "name": "program_name",
+            "type": "string"
+          },
+          {
+            "name": "previous_creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
           }
         ]
       }

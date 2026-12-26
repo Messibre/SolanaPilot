@@ -88,8 +88,9 @@ The key that can upgrade the registry program is the most valuable secret of thi
 
 ## Known limits
 
-- **Registry:** on the deployed version anyone can register any program ID, and names, descriptions and deployment
-  numbers come from the person who registered it. The branch `fix/registry-ownership` changes the first part.
+- **Registry:** names, descriptions and deployment numbers come from the person who registered a program. The program in this
+  repository lets only the upgrade authority register, **but it is not on devnet yet** ([REGISTRY-UPGRADE.md](REGISTRY-UPGRADE.md)). Until then
+  anyone can register any program ID. Old entries of programs that nobody can upgrade cannot be taken over.
 - **Tests are written by the AI too.** Results come from the test tool's own report, never from what a test prints, and must match its exit code. But a test can be
   empty, or be written to deceive. Passed tests do not prove that a program is safe. Read them.
 - **Rate limits** count per server instance. With several instances the real limit is higher. A shared store can be added behind the `RateLimiter` interface.

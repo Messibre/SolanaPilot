@@ -47,7 +47,7 @@ Every step reads the program from disk, so tests and review see the fixed code.
 - A network without the registry, such as your own local one, ends the run after the deploy and says so.
 - **Try again** goes on with the files that are written. It does not ask the AI for new ones.
 - When the folder has several programs, the one named in the text counts, then the one of the last run.
-- **Register Program** only registers a program that your wallet has deployed. If it is registered already, nothing is sent.
+- **Register Program** only registers a program that your wallet has deployed. If it is registered already, nothing is sent. If another wallet registered it, you are asked before the entry becomes yours.
 - **Create Web App** writes a small React app into `app/`.
 
 ## Limits

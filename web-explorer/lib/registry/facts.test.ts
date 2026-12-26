@@ -23,7 +23,8 @@ describe("what a visitor is told about an entry", () => {
   it("warns when another address controls the program, and says why it matters", () => {
     const verdict = judgeEntry(controlledBy(B), A);
     expect(verdict.tone).toBe("problem");
-    expect(verdict.text).toContain("Anyone can register any program");
+    expect(verdict.text).toContain("did not check older entries");
+    expect(verdict.text).toContain("take over");
     expect(describeState(controlledBy(B), A).isRegistrant).toMatch(/^No/);
   });
 

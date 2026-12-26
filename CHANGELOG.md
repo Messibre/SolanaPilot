@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - Only the owner can register a program (2026-12-24)
+
+**Breaking. Not on devnet yet.** How to upgrade and go back: `docs/REGISTRY-UPGRADE.md`.
+
+- The registry program accepts an entry only from the current upgrade authority of a real, upgradeable program. Before, anyone could register any
+  address, and it stayed theirs. The same check protects updates and recorded deployments.
+- New instruction `reclaim_program_entry`: the upgrade authority takes over an entry that somebody else made.
+- Descriptions with control characters or characters that change the text direction are refused.
+- The account layout is the same. Old entries stay readable.
+- `register_program`, `update_program_info` and `log_deployment` need more accounts. The extension of this version works only with the new program,
+  and says so when it meets the old one.
+- The extension asks before it takes over an entry, and shows who had it.
+- The website says that older entries were not checked, and tells the owner how to take over an entry.
+
 ## [Unreleased] - Redesign (2026-12-24)
 
 ### Changed

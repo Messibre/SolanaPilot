@@ -221,6 +221,7 @@ function fakeRegistry(existing?: Awaited<ReturnType<RegistryService["find"]>>) {
     registerCostLamports: async () => 5000,
     register: vi.fn(async () => ({ signature: "reg", entryAddress: "entry" })),
     recordDeployment: vi.fn(async () => ({ signature: "rec", entryAddress: "entry" })),
+    takeOver: vi.fn(async () => ({ signature: "over", entryAddress: "entry" })),
   } satisfies RegistryService;
 }
 
@@ -247,12 +248,26 @@ describe("the registry", () => {
     expect(registry.register).not.toHaveBeenCalled();
   });
 
-  it("says that another wallet has registered it, and that the deploy still worked", async () => {
+  it("offers to take over an entry that another wallet made, and says whose it is", async () => {
     const registry = fakeRegistry(entryOf(OTHER_WALLET));
-    const summary = await new FakeWorld({ registry }).run();
+    const world = new FakeWorld({ registry });
+    let from: string | undefined;
+    const summary = await world.run({}, (request) => {
+      if (request.kind === "register") from = request.offer.takesOverFrom;
+      return true;
+    });
+    expect(from).toBe(OTHER_WALLET);
+    expect(summary.registered?.signature).toBe("over");
+    expect(registry.takeOver).toHaveBeenCalledWith({ programId: summary.programId, name: "my_vault", description: "Keeps SOL safe", instructionCount: 1 });
+    expect(registry.recordDeployment).not.toHaveBeenCalled();
+  });
+
+  it("leaves the entry of another wallet alone after a no", async () => {
+    const registry = fakeRegistry(entryOf(OTHER_WALLET));
+    const summary = await new FakeWorld({ registry }).run({}, (request) => request.kind !== "register");
     expect(summary).toMatchObject({ outcome: "done", registered: undefined });
     expect(summary.deployed).toBeDefined();
-    expect(summary.text).toContain("Another wallet");
+    expect(registry.takeOver).not.toHaveBeenCalled();
   });
 });
 

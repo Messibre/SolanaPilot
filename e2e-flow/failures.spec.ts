@@ -1,4 +1,5 @@
 /** The ways a run can go wrong, with the real compiler, network, wallet file and registry. */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -210,6 +211,25 @@ test("another wallet can neither replace nor register the program", async () => 
     expect(summary.outcome).toBe("failed");
     expect(summary.text).toContain("another wallet");
   }
+});
+
+test("who controls the program now can take over its entry", async () => {
+  const id = programId();
+  const { rpcUrl } = network;
+  execFileSync("solana", [
+    "program", "set-upgrade-authority", id, "--url", rpcUrl, "--keypair", owner.path,
+    "--upgrade-authority", owner.path, "--new-upgrade-authority", stranger.path,
+  ]);
+
+  const former = await start({ intent: "register" });
+  expect(former.outcome).toBe("failed");
+  expect(former.text).toContain("belongs to another wallet");
+
+  const summary = await start({ intent: "register", wallet: stranger });
+  expect(summary).toMatchObject({ outcome: "done", asked: ["register"] });
+  const target = { cluster: "localnet" as const, rpcUrl, walletPath: stranger.path, walletAddress: stranger.address };
+  const entry = await new RegistryClient({ target, version: "1.0.0" }).find(id);
+  expect(entry?.registeredBy).toBe(stranger.address);
 });
 
 test("when the network is down, the run says so", async () => {

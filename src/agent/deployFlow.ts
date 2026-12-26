@@ -152,22 +152,22 @@ export async function registerDeployed(context: RunContext): Promise<void> {
   await registerProgram(context, target, registry);
 }
 
+/** The caller has checked that the wallet is the upgrade authority. The registry program checks it again. */
 export async function registerProgram(context: RunContext, target: DeployTarget, registry: RegistryService): Promise<void> {
   const { state } = context;
   const { programId } = state;
   const existing = await registry.find(programId);
-  if (existing && existing.registeredBy !== target.walletAddress) {
-    throw new ConfigError(`Another wallet (${existing.registeredBy}) has already registered this program.`);
-  }
-  const isUpdate = existing !== undefined;
+  const takesOverFrom = existing && existing.registeredBy !== target.walletAddress ? existing.registeredBy : undefined;
+  const isUpdate = existing !== undefined && !takesOverFrom;
   const description = descriptionSchema.safeParse(state.description);
   const offer = {
     target,
     programId,
-    name: existing?.name ?? state.programName,
+    name: existing && isUpdate ? existing.name : state.programName,
     description: description.success ? description.data : `${state.programName}, built with SolanaPilot`,
     isUpdate,
-    costLamports: await registry.registerCostLamports(isUpdate),
+    takesOverFrom,
+    costLamports: await registry.registerCostLamports(existing !== undefined),
   };
   if (!(await context.ask({ kind: "register", offer }))) {
     context.step("register", "skipped", isUpdate ? "The new deployment was not recorded" : "Not registered. You chose not to");
@@ -175,9 +175,10 @@ export async function registerProgram(context: RunContext, target: DeployTarget,
   }
   if (context.machine.canTransitionTo("REGISTER")) context.goTo("REGISTER");
   context.step("register", "running", isUpdate ? "Recording the new deployment" : "Adding the program to the registry");
+  const entry = () => ({ programId, name: offer.name, description: offer.description, instructionCount: countInstructions(context) });
   const result = isUpdate
     ? await registry.recordDeployment(programId)
-    : await registry.register({ programId, name: offer.name, description: offer.description, instructionCount: countInstructions(context) });
+    : await (takesOverFrom ? registry.takeOver(entry()) : registry.register(entry()));
   state.registered = result;
   context.host.emit({ type: "registered", programId, ...result });
   context.step("register", "done", isUpdate ? "New deployment recorded" : "In the registry");

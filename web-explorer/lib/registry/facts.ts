@@ -28,7 +28,9 @@ export interface Verdict {
   text: string;
 }
 
-const ANYONE = "Anyone can register any program, so the name and the description may not come from the people who made it.";
+/** The registry program asks for the upgrade authority only since its second version, and only at that moment. */
+const UNPROVEN =
+  "The registry did not check older entries, and control can change later. So the name and the description may not come from the people who made it.";
 
 /** What the state means for somebody who wants to trust an entry. */
 export function judgeEntry(state: ProgramState, registeredBy: string): Verdict {
@@ -48,15 +50,15 @@ export function judgeEntry(state: ProgramState, registeredBy: string): Verdict {
 
 function judgeControl(control: ProgramControl, registeredBy: string): Verdict {
   if (control.kind === "nobody") {
-    return { tone: "open", title: "Nobody can change this program", text: `Its code is final. That also means this page cannot tell who made it. ${ANYONE}` };
+    return { tone: "open", title: "Nobody can change this program", text: `Its code is final. That also means this page cannot tell who made it. ${UNPROVEN}` };
   }
   if (control.kind === "unknown") {
-    return { tone: "open", title: "This page cannot tell who controls this program", text: ANYONE };
+    return { tone: "open", title: "This page cannot tell who controls this program", text: UNPROVEN };
   }
   if (control.address === registeredBy) {
     return { tone: "good", title: "Registered by the wallet that controls it", text: "The name and the description come from someone who can change this program." };
   }
-  return { tone: "problem", title: "Registered by a wallet that does not control it", text: `Another address can change this program. ${ANYONE}` };
+  return { tone: "problem", title: "Registered by a wallet that does not control it", text: `Another address can change this program. ${UNPROVEN} Is it your program? Register it with SolanaPilot, and you take over this entry.` };
 }
 
 /** Short answers to the questions people ask about a program. */

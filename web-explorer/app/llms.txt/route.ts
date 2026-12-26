@@ -25,7 +25,7 @@ export function GET(): Response {
 ## What to believe
 - The network proves the address, the wallet that registered an entry, and the dates.
 - Names, descriptions, versions and numbers are written by the person who registered the program. Nobody has checked them.
-- Anyone can register any program. A program page says whether the registering wallet also controls the program.
+- Not every entry was made by the owner of the program. A program page says whether the registering wallet also controls the program.
 
 ## Not for crawling
 - /profile, /programs and /api/account are per-user and require sign-in.
