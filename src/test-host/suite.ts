@@ -10,7 +10,7 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import * as vscode from "vscode";
 
-const EXTENSION_ID = "solanapilot-dev.solanapilot";
+const EXTENSION_ID = "messibre.solanapilot";
 
 type HandleCounts = Record<string, number>;
 

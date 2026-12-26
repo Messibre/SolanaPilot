@@ -4,7 +4,9 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import idlJson from "./idl.json";
 import type { Program as RegistryProgram } from "./mock-data";
-import { TtlCache, type RegistryErrorCode } from "./registry";
+import { validateClientEnv, type SolanaNetwork } from "./env";
+import type { RegistryErrorCode } from "./registry";
+import { shareLoad } from "./shared-load";
 
 export type { RegistryErrorCode };
 
@@ -50,8 +52,25 @@ export interface ProgramAccountsSource {
   ): Promise<ReadonlyArray<RawProgramAccount>>;
 }
 
+/** The full RPC surface of the live registry read. */
+export interface RegistryRpc extends ProgramAccountsSource {
+  getGenesisHash(): Promise<string>;
+}
+
+/** The genesis hash is the identity of a network, whatever the RPC address looks like. */
+const GENESIS = {
+  mainnet: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  devnet: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  testnet: "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY",
+} as const;
+
+function isExpectedNetwork(hash: string, network: SolanaNetwork): boolean {
+  if (network === "devnet") return hash === GENESIS.devnet;
+  return !Object.values<string>(GENESIS).includes(hash);
+}
+
 const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
-const CACHE_KEY = "registry";
+const RPC_TIMEOUT_MS = 10_000;
 
 interface RegistryIdlInfo {
   idl: Idl;
@@ -116,9 +135,10 @@ function asBase58(value: unknown): string {
   throw new Error("not a public key");
 }
 
+/** Text from the chain is written by strangers: control and direction characters could disguise it. */
 function asString(value: unknown): string {
   if (typeof value !== "string") throw new Error("not a string");
-  return value;
+  return value.replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, " ").trim();
 }
 
 /**
@@ -175,37 +195,62 @@ function cacheTtlMs(): number {
   return Number.isFinite(raw) && raw >= 0 ? raw : 30_000;
 }
 
-/** The single registry cache (default 30 s, per server instance; REGISTRY_CACHE_TTL_MS overrides). */
-const registryCache = new TtlCache<string, RegistryFetchResult>({ ttlMs: cacheTtlMs() });
-
-/** Clears the registry cache (tests and explicit refresh). */
-export function clearRegistryCache(): void {
-  registryCache.clear();
-}
-
-export async function fetchRegistryEntries(
-  options: { source?: ProgramAccountsSource; bypassCache?: boolean } = {},
-): Promise<RegistryFetchResult> {
-  const useCache = !options.source && !options.bypassCache;
-  if (useCache) {
-    const cached = registryCache.get(CACHE_KEY);
-    if (cached) return cached;
-  }
-
+/** Reads and decodes all registry accounts, without a cache. */
+export async function fetchRegistryEntries(options: { source: ProgramAccountsSource }): Promise<RegistryFetchResult> {
   const info = registryIdlInfo();
-  const source: ProgramAccountsSource = options.source ?? new Connection(getRpcUrl(), "confirmed");
-
   let accounts: ReadonlyArray<RawProgramAccount>;
   try {
-    accounts = await source.getProgramAccounts(info.programId, {
+    accounts = await options.source.getProgramAccounts(info.programId, {
       filters: [{ memcmp: { offset: 0, bytes: bs58.encode(info.discriminator) } }],
       commitment: "confirmed",
     });
   } catch (cause) {
     throw new RegistryError("rpc_unreachable", "The Solana RPC endpoint could not be reached.", { cause });
   }
+  return decodeRegistryAccounts(accounts, info);
+}
 
-  const result = decodeRegistryAccounts(accounts, info);
-  if (!options.source) registryCache.set(CACHE_KEY, result);
-  return result;
+/**
+ * The live registry read. The network is checked once by its genesis hash, so the explorer never shows
+ * entries of another network as devnet. Results and failures are shared between requests.
+ */
+export function createRegistryReader(options: {
+  rpc: RegistryRpc;
+  network: SolanaNetwork;
+  cacheMs: number;
+  now?: () => number;
+}): () => Promise<RegistryFetchResult> {
+  const { rpc, network, cacheMs, now } = options;
+  let networkChecked = false;
+
+  async function read(): Promise<RegistryFetchResult> {
+    if (!networkChecked) {
+      const hash = await rpc.getGenesisHash().catch((cause: unknown) => {
+        throw new RegistryError("rpc_unreachable", "The Solana RPC endpoint could not be reached.", { cause });
+      });
+      if (!isExpectedNetwork(hash, network)) {
+        throw new RegistryError("wrong_network", `SOLANA_RPC_URL is not a ${network} endpoint.`);
+      }
+      networkChecked = true;
+    }
+    return fetchRegistryEntries({ source: rpc });
+  }
+
+  return shareLoad(read, { okMs: cacheMs, errorMs: Math.min(cacheMs, 10_000), now });
+}
+
+let defaultReader: (() => Promise<RegistryFetchResult>) | undefined;
+
+/** The registry as this server sees it (cached for 30 s per instance; REGISTRY_CACHE_TTL_MS overrides). */
+export function readRegistry(): Promise<RegistryFetchResult> {
+  defaultReader ??= createRegistryReader({
+    rpc: new Connection(getRpcUrl(), {
+      commitment: "confirmed",
+      disableRetryOnRateLimit: true,
+      fetch: (url, init) => fetch(url as string, { ...(init as RequestInit), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) as never,
+    }),
+    network: validateClientEnv().NEXT_PUBLIC_SOLANA_NETWORK,
+    cacheMs: cacheTtlMs(),
+  });
+  return defaultReader();
 }

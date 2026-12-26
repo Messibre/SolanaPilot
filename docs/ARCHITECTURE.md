@@ -164,5 +164,5 @@ flowchart LR
 1. **SIWS (Sign-In With Solana)**: Cryptographically authenticates wallet ownership via ed25519 detached signature verification (`tweetnacl`) against single-use cryptographic nonces.
 2. **Account Linking**: Dual-identity support allowing users to associate both GitHub and Solana wallet credentials with an internal user profile.
 3. **Data Layer with Caching**: Server-side proxy querying devnet RPC, caching program metadata in-memory for 30 seconds with parameter clamping ($1 \le \text{pageSize} \le 50$) to protect RPC rate limits.
-4. **Reliability & Smoke**: Automated readiness checks (`/api/ready`) monitoring database connectivity, RPC responsiveness, and payload size bounds.
+4. **Reliability & Smoke**: Automated readiness checks (`/api/ready`) for settings, database and RPC. The public answer is only ready or not ready.
 

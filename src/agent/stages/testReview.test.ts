@@ -4,11 +4,10 @@
  */
 
 import { describe, it, expect } from "vitest";
-import path from "node:path";
 import { MockLlmClient } from "../../ai/providers/mock";
 import { testStage } from "./test";
 import { reviewStage, runStaticSecurityHeuristics } from "./review";
-import { SchemaViolationError } from "../../core/errors";
+import { SchemaViolationError, ToolRefusedError } from "../../core/errors";
 
 const MOCK_WORKSPACE = process.platform === "win32" ? "C:\\mock\\workspace" : "/mock/workspace";
 
@@ -114,8 +113,6 @@ describe("Stage: TEST generation", () => {
       workspaceRoot: MOCK_WORKSPACE,
       programName: "my_vault",
       programCode: FIXTURE_CLEAN,
-      instructions: ["deposit"],
-      fileExists: () => false,
     });
 
     expect(result.testFiles.length).toBe(1);
@@ -150,8 +147,6 @@ describe("Stage: TEST generation", () => {
       workspaceRoot: MOCK_WORKSPACE,
       programName: "my_vault",
       programCode: FIXTURE_CLEAN,
-      instructions: ["deposit"],
-      fileExists: () => false,
     });
 
     expect(result.needsHumanReview).toBe(true);
@@ -180,38 +175,17 @@ describe("Stage: TEST generation", () => {
         workspaceRoot: MOCK_WORKSPACE,
         programName: "my_vault",
         programCode: FIXTURE_CLEAN,
-        fileExists: () => false,
       })
     ).rejects.toThrow(SchemaViolationError);
   });
 
-  it("refuses to overwrite existing test file when allowOverwrite is false", async () => {
-    const testResponse = {
-      testFiles: [
-        {
-          path: "tests/my_vault.ts",
-          content: "// new test code",
-        },
-      ],
-      coverage: [{ instructionName: "deposit", hasHappyPath: true, hasFailurePath: true }],
-      needsHumanReview: false,
-    };
-
-    const client = new MockLlmClient().enqueueResponse(JSON.stringify(testResponse));
-
-    const existingPath = path.resolve(MOCK_WORKSPACE, "tests/my_vault.ts");
-    const fileExistsFn = (p: string) => path.resolve(p) === existingPath;
-
+  it("only accepts TypeScript files in tests", async () => {
+    const files = [{ path: "programs/my_vault/build.rs", content: "fn main() {}" }];
+    const response = { testFiles: files, coverage: [{ instructionName: "deposit", hasHappyPath: true, hasFailurePath: true }], needsHumanReview: false };
+    const client = new MockLlmClient().enqueueResponse(JSON.stringify(response));
     await expect(
-      testStage({
-        client,
-        workspaceRoot: MOCK_WORKSPACE,
-        programName: "my_vault",
-        programCode: FIXTURE_CLEAN,
-        fileExists: fileExistsFn,
-        allowOverwrite: false,
-      })
-    ).rejects.toThrow(/Refusing to overwrite existing file without confirmation/);
+      testStage({ client, workspaceRoot: MOCK_WORKSPACE, programName: "my_vault", programCode: FIXTURE_CLEAN })
+    ).rejects.toThrow(ToolRefusedError);
   });
 });
 
@@ -313,5 +287,11 @@ describe("Stage: REVIEW (Security Checklist Audit)", () => {
 
     const cleanFindings = runStaticSecurityHeuristics(FIXTURE_CLEAN);
     expect(cleanFindings.length).toBe(0);
+  });
+
+  it("keeps the built-in findings when the model reports nothing", async () => {
+    const client = new MockLlmClient().enqueueResponse(JSON.stringify({ summary: "All good", findings: [], needsHumanReview: false }));
+    const result = await reviewStage({ client, programCode: FIXTURE_MISSING_SIGNER });
+    expect(result).toMatchObject({ blocksDeploy: true, needsHumanReview: true });
   });
 });

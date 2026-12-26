@@ -1,10 +1,9 @@
 /**
- * Normalized types and interfaces for multi-provider AI interactions.
- * Adheres strictly to Agent.md §6 and §10.
+ * Normalized types for the AI providers.
  * Zero vscode imports allowed.
  */
 
-import type { ProviderId, ModelName } from "../core/validation";
+import type { ProviderId } from "../core/validation";
 
 export type MessageRole = "system" | "user" | "assistant";
 
@@ -13,11 +12,15 @@ export interface LlmMessage {
   content: string;
 }
 
+/** What the answer is for. The demo provider picks its fixed example by it; logs show it. */
+export type LlmPurpose = "chat" | "plan" | "generate" | "fix" | "tests" | "review" | "frontend";
+
 export interface LlmRequest {
-  model?: ModelName;
+  purpose?: LlmPurpose;
   messages: LlmMessage[];
   system?: string;
   jsonMode?: boolean;
+  /** Sent only to providers whose current models accept it. */
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
@@ -40,8 +43,6 @@ export interface LlmResult {
 export interface LlmClient {
   readonly id: ProviderId;
   generate(req: LlmRequest): Promise<LlmResult>;
-  healthCheck(): Promise<void>;
+  /** Checks the key, the address and the model name without generating text. Throws a typed error. */
+  healthCheck(signal?: AbortSignal): Promise<void>;
 }
-
-export type SecretResolver = (key: string) => Promise<string | undefined> | string | undefined;
-export type SecretStore = Record<string, string | undefined> | SecretResolver;

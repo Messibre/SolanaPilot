@@ -16,65 +16,27 @@ describe("chat/protocol - IncomingWebviewMessageSchema", () => {
     expect(parsed).toEqual(valid);
   });
 
-  it("parses valid 'rerun' messages", () => {
-    const valid = {
-      type: "rerun",
-      text: "Retry generation",
-      mode: "agent",
-    };
-    const parsed = parseIncomingWebviewMessage(valid);
-    expect(parsed).toEqual(valid);
+  it("parses the other messages of the panel", () => {
+    for (const valid of [
+      { type: "insertCode", code: "const a = 1;" },
+      { type: "clearHistory" },
+      { type: "approval", id: "a-1", approved: true },
+      { type: "viewDiff", id: "a-1", path: "programs/a/src/lib.rs" },
+      { type: "action", action: "setKey" },
+    ]) {
+      expect(parseIncomingWebviewMessage(valid)).toEqual(valid);
+    }
   });
 
-  it("parses valid 'showDraft', 'insertCode', 'workspacePreviewChoice', 'workspacePreviewDiff', 'clearHistory'", () => {
-    expect(
-      parseIncomingWebviewMessage({ type: "showDraft", text: "Draft request" }),
-    ).toEqual({ type: "showDraft", text: "Draft request" });
-
-    expect(
-      parseIncomingWebviewMessage({
-        type: "insertCode",
-        code: "const a = 1;",
-      }),
-    ).toEqual({ type: "insertCode", code: "const a = 1;" });
-
-    expect(
-      parseIncomingWebviewMessage({
-        type: "workspacePreviewChoice",
-        previewId: "prev-123",
-        choice: "write",
-      }),
-    ).toEqual({
-      type: "workspacePreviewChoice",
-      previewId: "prev-123",
-      choice: "write",
-    });
-
-    expect(
-      parseIncomingWebviewMessage({
-        type: "workspacePreviewChoice",
-        previewId: "prev-123",
-        choice: "cancel",
-      }),
-    ).toEqual({
-      type: "workspacePreviewChoice",
-      previewId: "prev-123",
-      choice: "cancel",
-    });
-
-    expect(
-      parseIncomingWebviewMessage({
-        type: "workspacePreviewDiff",
-        previewId: "prev-123",
-      }),
-    ).toEqual({
-      type: "workspacePreviewDiff",
-      previewId: "prev-123",
-    });
-
-    expect(parseIncomingWebviewMessage({ type: "clearHistory" })).toEqual({
-      type: "clearHistory",
-    });
+  it("only knows its own actions and needs a real yes or no", () => {
+    for (const bad of [
+      { type: "action", action: "workbench.action.terminal.new" },
+      { type: "approval", id: "a-1", approved: "yes" },
+      { type: "approval", id: "a-1" },
+      { type: "viewDiff", id: "", path: "x" },
+    ]) {
+      expect(safeParseIncomingWebviewMessage(bad).success).toBe(false);
+    }
   });
 
   it("rejects unknown message types", () => {
@@ -119,7 +81,7 @@ describe("chat/protocol - IncomingWebviewMessageSchema", () => {
   });
 });
 
-describe("chat/protocol - T-093 messages", () => {
+describe("chat/protocol - ready, cancel and provider", () => {
   it("accepts ready, cancelRun and setProvider with a real provider id", () => {
     expect(safeParseIncomingWebviewMessage({ type: "ready" }).success).toBe(true);
     expect(safeParseIncomingWebviewMessage({ type: "cancelRun" }).success).toBe(true);
@@ -130,7 +92,7 @@ describe("chat/protocol - T-093 messages", () => {
 
   it("rejects provider ids that the solanaPilot.provider setting does not allow", () => {
     expect(safeParseIncomingWebviewMessage({ type: "setProvider", provider: "deepseek", model: "x" }).success).toBe(false);
-    expect(safeParseIncomingWebviewMessage({ type: "setProvider", provider: "openai", model: "x" }).success).toBe(false);
+    expect(safeParseIncomingWebviewMessage({ type: "setProvider", provider: "openaiCompatible", model: "x" }).success).toBe(false);
   });
 
   it("rejects an insertCode echo without code (the old webview did this after every insert)", () => {

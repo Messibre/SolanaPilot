@@ -1,130 +1,59 @@
 /**
- * VS Code SecretStorage adapter for per-provider API key management.
- * Permitted to import 'vscode' per Agent.md §6.
+ * API keys in VS Code's SecretStorage, one slot for each provider. A key for a custom server is
+ * tied to that server's address, so changing the address never sends the key somewhere else.
  */
 
-import * as vscode from "vscode";
-import type { SecretResolver } from "../ai/types";
+import type * as vscode from "vscode";
+import type { ProviderId } from "../core/validation";
 
-const SECRET_KEY_MAP: Record<string, string> = {
-  gemini: "solanaPilot.key.gemini",
-  anthropic: "solanaPilot.key.anthropic",
-  openaiCompatible: "solanaPilot.key.openai",
-  openai: "solanaPilot.key.openai",
-  openrouter: "solanaPilot.key.openrouter",
-  custom: "solanaPilot.key.custom",
-};
+/** Key beginnings that identify their company. Longer ones first: "sk-" alone is OpenAI's. */
+const KEY_OWNERS: Array<[string, ProviderId]> = [
+  ["sk-ant-", "anthropic"],
+  ["sk-or-", "openrouter"],
+  ["AIza", "gemini"],
+  ["AQ.", "gemini"],
+];
 
-export function getSecretKeyName(provider: string): string {
-  return SECRET_KEY_MAP[provider] ?? `solanaPilot.key.${provider}`;
+type Secrets = Pick<vscode.SecretStorage, "get" | "store" | "delete">;
+
+function ownerOf(key: string): ProviderId | undefined {
+  return KEY_OWNERS.find(([prefix]) => key.startsWith(prefix))?.[1];
 }
 
-export function validateKeyForProvider(provider: string, value: string): string | undefined {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return "API key cannot be empty";
-  }
+/** The name of the storage slot. Throws a TypeError when a custom address is not a URL. */
+export function secretName(provider: ProviderId, customBaseUrl = ""): string {
+  const suffix = provider === "custom" ? `:${new URL(customBaseUrl).origin}` : "";
+  return `solanaPilot.key.${provider}${suffix}`;
+}
 
-  if (provider === "gemini") {
-    if (!trimmed.startsWith("AIza")) {
-      return 'Gemini API keys typically start with "AIza"';
-    }
-    if (trimmed.length < 20) {
-      return "Gemini API key seems too short. Make sure you copied it fully.";
-    }
-  } else if (provider === "anthropic") {
-    if (!trimmed.startsWith("sk-ant-")) {
-      return 'Anthropic API keys typically start with "sk-ant-"';
-    }
-    if (trimmed.length < 20) {
-      return "Anthropic API key seems too short. Make sure you copied it fully.";
-    }
-  } else if (provider === "openai" || provider === "openaiCompatible") {
-    if (!trimmed.startsWith("sk-")) {
-      return 'OpenAI API keys typically start with "sk-"';
-    }
-    if (trimmed.length < 20) {
-      return "OpenAI API key seems too short.";
-    }
-  } else if (provider === "openrouter") {
-    if (!trimmed.startsWith("sk-or-") && !trimmed.startsWith("sk-")) {
-      return 'OpenRouter API keys typically start with "sk-or-" or "sk-"';
-    }
-    if (trimmed.length < 20) {
-      return "OpenRouter API key seems too short.";
-    }
-  }
-
+/** Returns what is wrong with a key, or undefined. Catches a key pasted for the wrong company. */
+export function validateKeyForProvider(provider: ProviderId, value: string): string | undefined {
+  const key = value.trim();
+  if (!key) return "Paste a key first.";
+  if (/\s/.test(key)) return "A key has no spaces or line breaks. Copy it again.";
+  const owner = ownerOf(key);
+  if (owner && owner !== provider && provider !== "custom") return `This looks like a key for ${owner}, not for ${provider}.`;
+  if (key.length < 20 && provider !== "custom") return "This key is too short. Copy all of it.";
   return undefined;
 }
 
-export async function storeProviderKey(
-  context: vscode.ExtensionContext,
-  provider: string,
-  key: string
-): Promise<void> {
-  const secretKey = getSecretKeyName(provider);
-  await context.secrets.store(secretKey, key.trim());
-  if (provider === "gemini") {
-    // Preserve legacy key for backwards compatibility
-    await context.secrets.store("solanaPilot.geminiApiKey", key.trim());
-  }
+export async function storeProviderKey(secrets: Secrets, provider: ProviderId, key: string, customBaseUrl?: string): Promise<void> {
+  await secrets.store(secretName(provider, customBaseUrl), key.trim());
 }
 
-export async function getProviderKey(
-  context: vscode.ExtensionContext,
-  provider: string
-): Promise<string | undefined> {
-  const secretKey = getSecretKeyName(provider);
-  const stored = await context.secrets.get(secretKey);
-  if (stored) {
-    return stored;
-  }
-  if (provider === "gemini") {
-    return await context.secrets.get("solanaPilot.geminiApiKey");
-  }
-  return undefined;
+export async function deleteProviderKey(secrets: Secrets, provider: ProviderId, customBaseUrl?: string): Promise<void> {
+  await secrets.delete(secretName(provider, customBaseUrl));
+  if (provider === "gemini") await secrets.delete("solanaPilot.geminiApiKey");
 }
 
-export function createSecretResolver(context: vscode.ExtensionContext): SecretResolver {
-  return async (providerOrKey: string): Promise<string | undefined> => {
-    return await getProviderKey(context, providerOrKey);
-  };
-}
-
-export async function promptSetApiKey(
-  context: vscode.ExtensionContext,
-  initialProvider?: string
-): Promise<void> {
-  let provider = initialProvider;
-
-  if (!provider) {
-    const selected = await vscode.window.showQuickPick(
-      [
-        { label: "gemini", description: "Google Gemini (free tier at aistudio.google.com)" },
-        { label: "anthropic", description: "Anthropic Claude (console.anthropic.com)" },
-        { label: "openaiCompatible", description: "OpenAI or OpenRouter" },
-      ],
-      { placeHolder: "Select AI provider for the API key" }
-    );
-
-    if (!selected) return;
-    provider = selected.label;
-  }
-
-  const promptText = `Enter API key for ${provider}`;
-  const placeHolder = provider === "gemini" ? "AIza..." : provider === "anthropic" ? "sk-ant-..." : "sk-...";
-
-  const inputKey = await vscode.window.showInputBox({
-    prompt: promptText,
-    placeHolder,
-    password: true,
-    ignoreFocusOut: true,
-    validateInput: (value) => validateKeyForProvider(provider!, value),
-  });
-
-  if (!inputKey) return;
-
-  await storeProviderKey(context, provider, inputKey);
-  void vscode.window.showInformationMessage(`SolanaPilot: API key saved for ${provider}.`);
+/** The key saved for exactly this provider, or undefined. */
+export async function getProviderKey(secrets: Secrets, provider: ProviderId, customBaseUrl?: string): Promise<string | undefined> {
+  if (provider === "custom" && !customBaseUrl) return undefined;
+  // Version 1.0.0 saved the Gemini key under a second name.
+  const saved = (await secrets.get(secretName(provider, customBaseUrl))) ??
+    (provider === "gemini" ? await secrets.get("solanaPilot.geminiApiKey") : undefined);
+  if (!saved) return undefined;
+  // Version 1.0.0 kept OpenAI and OpenRouter keys in one slot. Never send one company's key to another.
+  const owner = ownerOf(saved);
+  return owner && owner !== provider && provider !== "custom" ? undefined : saved;
 }

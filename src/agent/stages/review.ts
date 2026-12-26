@@ -48,7 +48,7 @@ export function runStaticSecurityHeuristics(code: string): ReviewFinding[] {
   const findings: ReviewFinding[] = [];
 
   // Check 1: Missing signer check pattern (e.g. pub authority: AccountInfo without Signer)
-  const missingSignerPattern = /pub\s+(?:authority|admin|owner|user)\s*:\s*AccountInfo<'info>/i;
+  const missingSignerPattern = /pub\s+(?:authority|admin|owner|user)\s*:\s*(?:AccountInfo|UncheckedAccount)<'info>/i;
   if (missingSignerPattern.test(code)) {
     findings.push({
       severity: "high",
@@ -122,6 +122,7 @@ Rules:
     input.client,
     ReviewOutputSchema,
     {
+      purpose: "review",
       messages: [{ role: "user", content: promptContent }],
       system: progressive.fullPrompt,
       signal: input.signal,
@@ -129,31 +130,23 @@ Rules:
     { maxRepairs: 1 }
   );
 
-  const data = structuredResult.data;
+  return combineReview(input.programCode, structuredResult.data);
+}
 
-  // Combine model findings with static heuristic findings (deduplicating by issue text)
-  const heuristicFindings = runStaticSecurityHeuristics(input.programCode);
-  const combinedFindings: ReviewFinding[] = [...data.findings];
+/** Adds the built-in checks to the model's review. The model cannot remove or hide one of them. */
+export function combineReview(programCode: string, model: ReviewOutputRaw): ReviewResult {
+  const known = new Set(model.findings.map((f) => f.issue));
+  const own = runStaticSecurityHeuristics(programCode).filter((f) => !known.has(f.issue));
+  const findings = [...own, ...model.findings];
+  const blocksDeploy = findings.some((f) => f.severity === "high");
+  return { ...model, findings, needsHumanReview: model.needsHumanReview || blocksDeploy, blocksDeploy };
+}
 
-  for (const hf of heuristicFindings) {
-    const alreadyPresent = combinedFindings.some(
-      (f) => f.severity === hf.severity && (f.issue.includes("signer") || f.issue.includes("arithmetic"))
-    );
-    if (!alreadyPresent) {
-      combinedFindings.push(hf);
-    }
-  }
-
-  // Any "high" severity finding blocks deployment
-  const hasHighSeverity = combinedFindings.some((f) => f.severity === "high");
-  const blocksDeploy = hasHighSeverity;
-  const needsHumanReview = data.needsHumanReview || hasHighSeverity;
-
-  return {
-    summary: data.summary,
-    findings: combinedFindings,
-    needsHumanReview,
-    uncertainty: data.uncertainty,
-    blocksDeploy,
-  };
+/** The built-in checks alone, for when no AI review is possible. */
+export function staticReview(programCode: string): ReviewResult {
+  return combineReview(programCode, {
+    summary: "Only SolanaPilot's built-in checks ran. They find a few common mistakes, not all of them.",
+    findings: [],
+    needsHumanReview: true,
+  });
 }

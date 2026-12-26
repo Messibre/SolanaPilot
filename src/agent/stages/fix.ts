@@ -1,20 +1,22 @@
 /**
- * FIX Stage: Implements the targeted search-and-replace patch loop with error signature tracking.
- * Strictly adheres to Agent.md §6, §8, and §10.
+ * FIX: asks for small search-and-replace patches for the compiler errors. It returns the resulting
+ * file changes and writes nothing, so the user sees them first.
  * Boundary constraint: Zero vscode imports allowed.
  */
 
-import * as fs from "node:fs";
 import { z } from "zod";
-import { relativeWorkspacePathSchema } from "../../core/validation";
-import { resolveInWorkspace } from "../../security/pathGuard";
-import { ToolRefusedError } from "../../core/errors";
-import type { LlmClient } from "../../ai/types";
 import { generateStructured } from "../../ai/structured";
-import { SkillLoader } from "../skills/loader";
-import { buildStage, type BuildStageResult, type ParsedCompilerError } from "./build";
-import type { TerminalState } from "../receipts";
+import type { LlmClient } from "../../ai/types";
+import { ToolRefusedError } from "../../core/errors";
 import { ANCHOR_TOOLCHAIN_RULES, ANCHOR_VERSION } from "../../core/toolchain";
+import { relativeWorkspacePathSchema } from "../../core/validation";
+import { assertModelFiles } from "../../project/modelFiles";
+import { formatSources, readProgramSources, toChanges, type FileChange } from "../../project/project";
+import { readWorkspaceFile, type FileToWrite } from "../../security/safeWrite";
+import { SkillLoader } from "../skills/loader";
+import type { ParsedCompilerError } from "./build";
+
+const MAX_ERROR_CHARS = 6000;
 
 export const PatchItemSchema = z.object({
   file: relativeWorkspacePathSchema,
@@ -33,206 +35,106 @@ export const FixOutputSchema = z.object({
 export type PatchItem = z.infer<typeof PatchItemSchema>;
 export type FixOutput = z.infer<typeof FixOutputSchema>;
 
-export interface BuildFixHistoryEntry {
-  round: number;
-  errorSignature?: string;
-  errors: ParsedCompilerError[];
-  patchesApplied?: number;
-  strategyUsed: string;
+/** Replaces the one place where the search text appears. Zero or several places is an error. */
+export function applyPatchToText(content: string, patch: PatchItem): string {
+  const useCrlf = !content.includes(patch.search) && content.includes("\r\n");
+  const adapt = (text: string): string => (useCrlf ? text.replace(/\r?\n/g, "\r\n") : text);
+  const search = adapt(patch.search);
+  const first = content.indexOf(search);
+  if (first === -1) throw new ToolRefusedError(`Patch failed: search pattern not found in ${patch.file}`);
+  if (content.indexOf(search, first + 1) !== -1) {
+    throw new ToolRefusedError(`Patch failed: the search text appears more than once in ${patch.file}. Include more lines around it.`);
+  }
+  return content.slice(0, first) + adapt(patch.replace) + content.slice(first + search.length);
 }
 
-export interface BuildFixReceipt {
-  terminalState: TerminalState;
-  success: boolean;
-  rounds: number;
-  history: BuildFixHistoryEntry[];
-  reason: string;
-  finalError?: string;
+/** Works out the result of all patches together. Throws when any of them does not fit; writes nothing. */
+export function applyPatches(root: string, programName: string, patches: readonly PatchItem[]): FileChange[] {
+  const texts = new Map<string, string>();
+  for (const patch of patches) {
+    assertModelFiles(root, "program", programName, [{ path: patch.file, content: patch.replace }]);
+    const current = texts.get(patch.file) ?? readWorkspaceFile(root, patch.file);
+    if (current === undefined) throw new ToolRefusedError(`Patch failed: ${patch.file} does not exist`);
+    texts.set(patch.file, applyPatchToText(current, patch));
+  }
+  const files: FileToWrite[] = [...texts].map(([path, content]) => ({ path, content }));
+  return toChanges(root, files);
 }
 
-export interface BuildAndFixLoopInput {
+export interface FixStageInput {
   client: LlmClient;
   workspaceRoot: string;
   programName: string;
-  maxRounds?: number;
-  runCheck?: (cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
-  readFile?: (filePath: string) => Promise<string> | string;
-  writeFile?: (filePath: string, content: string) => Promise<void> | void;
+  errors: readonly ParsedCompilerError[];
+  round: number;
+  maxRounds: number;
+  /** true when the last fix left the same error. */
+  isRepeated: boolean;
   skillLoader?: SkillLoader;
   signal?: AbortSignal;
 }
 
-/**
- * Applies a single search-and-replace patch to a workspace file.
- */
-export async function applyPatch(
-  workspaceRoot: string,
-  patch: PatchItem,
-  readFileFn: (p: string) => Promise<string> | string,
-  writeFileFn: (p: string, c: string) => Promise<void> | void
-): Promise<void> {
-  const fullPath = resolveInWorkspace(workspaceRoot, patch.file, "write");
-  const original = await readFileFn(fullPath);
-
-  if (!original.includes(patch.search)) {
-    throw new ToolRefusedError(
-      `Patch failed: search pattern not found in ${patch.file}`
-    );
-  }
-
-  const updated = original.replace(patch.search, patch.replace);
-  await writeFileFn(fullPath, updated);
-}
-
-/**
- * Runs the build-and-fix loop: builds, parses compiler errors, asks for patches,
- * tracks error signatures, adapts strategy prompt on repetition, and caps at 3 rounds.
- */
-export async function runBuildAndFixLoop(
-  input: BuildAndFixLoopInput
-): Promise<BuildFixReceipt> {
-  const maxRounds = input.maxRounds ?? 3;
-  const readFileFn =
-    input.readFile ?? ((p: string) => fs.readFileSync(p, "utf-8"));
-  const writeFileFn =
-    input.writeFile ?? ((p: string, c: string) => fs.writeFileSync(p, c, "utf-8"));
-  const skillLoader = input.skillLoader ?? new SkillLoader();
-
-  // 1. Initial build check
-  const initialBuild: BuildStageResult = await buildStage({
-    workspaceRoot: input.workspaceRoot,
-    runCheck: input.runCheck,
-  });
-
-  if (initialBuild.success) {
-    return {
-      terminalState: "success",
-      success: true,
-      rounds: 0,
-      history: [],
-      reason: "Initial build passed without compiler errors",
-    };
-  }
-
-  const history: BuildFixHistoryEntry[] = [];
-  const signatureCounts = new Map<string, number>();
-  let currentErrors = initialBuild.errors;
-  let currentSig = initialBuild.signature ?? "unknown_error";
-  signatureCounts.set(currentSig, 1);
-
-  for (let round = 1; round <= maxRounds; round++) {
-    // Check if stuck on the same error signature a third time
-    if ((signatureCounts.get(currentSig) ?? 0) >= 3) {
-      return {
-        terminalState: "cycle_detected",
-        success: false,
-        rounds: round - 1,
-        history,
-        reason: `Build and fix aborted: repeated error signature 3 times (${currentSig})`,
-        finalError: currentSig,
-      };
-    }
-
-    // Determine strategy prompt based on signature repetition
-    const repeatedCount = signatureCounts.get(currentSig) ?? 1;
-    let strategyPrompt = "Provide targeted search-and-replace patches to resolve compiler errors.";
-    if (repeatedCount >= 2) {
-      strategyPrompt =
-        "ALTERNATIVE STRATEGY REQUIRED: The previous patch did not resolve the compiler error signature. Do not repeat minor syntax edits. Re-examine account structures, seeds, lifetime annotations, or Anchor attribute constraints.";
-    }
-
-    const progressive = skillLoader.buildProgressivePrompt({
-      userPrompt: `Fix compiler error for ${input.programName}: ${currentSig}`,
-      stage: "FIX",
-    });
-
-    const userMessageContent = `The Anchor build failed with the following errors:
+function buildPrompt(input: FixStageInput): string {
+  const strategy = input.isRepeated
+    ? "ALTERNATIVE STRATEGY REQUIRED: the last patch left the same error. Look again at the account structs, seeds, lifetimes and Anchor constraints instead of repeating a small edit."
+    : "Provide small, targeted patches that resolve the compiler errors.";
+  return `The Anchor build failed.
 PROGRAM: ${input.programName}
-ROUND: ${round} of ${maxRounds}
-STRATEGY DIRECTIVE: ${strategyPrompt}
+ROUND: ${input.round} of ${input.maxRounds}
+STRATEGY DIRECTIVE: ${strategy}
 
-COMPILER ERRORS:
-${currentErrors.map((e) => `- ${e.code ? `[${e.code}] ` : ""}${e.message}${e.file ? ` (${e.file}:${e.line ?? "?"})` : ""}`).join("\n")}
+COMPILER OUTPUT:
+${input.errors.map((e) => e.raw).join("\n\n").slice(0, MAX_ERROR_CHARS)}
 
-RAW COMPILER OUTPUT:
-${currentErrors.map((e) => e.raw).join("\n\n").slice(0, 3000)}
+CURRENT SOURCE:
+${formatSources(readProgramSources(input.workspaceRoot, input.programName))}
 
 Respond with a JSON patch object:
 {
   "patches": [
     {
       "file": "programs/${input.programName}/src/lib.rs",
-      "search": "exact string to replace",
-      "replace": "replacement string",
-      "explanation": "why this fixes the issue"
+      "search": "exact text from the current source",
+      "replace": "new text",
+      "explanation": "why this fixes the error"
     }
   ],
-  "strategy": "summary of the approach used",
+  "strategy": "what you changed and why",
   "needsHumanReview": false
 }
 
 Rules:
-1. Provide SURGICAL patches (file, search, replace). Do NOT rewrite entire files.
-2. Search string must match exactly in the target file.
+1. "search" must match the current source exactly and appear only once in the file. Include enough lines.
+2. Only change .rs files in programs/${input.programName}/src. Do not rewrite whole files.
 3. Use correct Anchor ${ANCHOR_VERSION} idioms.
 
 ${ANCHOR_TOOLCHAIN_RULES}`;
+}
 
-    const fixResult = await generateStructured(
+/** Asks for patches and applies them in memory. A patch that does not fit goes back to the model once. */
+export async function fixStage(input: FixStageInput): Promise<FileChange[]> {
+  const { fullPrompt } = (input.skillLoader ?? new SkillLoader()).buildProgressivePrompt({
+    userPrompt: `Fix compiler error for ${input.programName}: ${input.errors[0]?.message ?? ""}`,
+    stage: "FIX",
+  });
+  const messages = [{ role: "user" as const, content: buildPrompt(input) }];
+  const ask = () =>
+    generateStructured(
       input.client,
       FixOutputSchema,
-      {
-        messages: [{ role: "user", content: userMessageContent }],
-        system: progressive.fullPrompt,
-        signal: input.signal,
-      },
-      { maxRepairs: 1 }
+      { purpose: "fix", messages: [...messages], system: fullPrompt, signal: input.signal },
+      { maxRepairs: 1 },
     );
 
-    const fixData = fixResult.data;
-
-    // Apply each patch
-    for (const patch of fixData.patches) {
-      await applyPatch(input.workspaceRoot, patch, readFileFn, writeFileFn);
-    }
-
-    // Rebuild
-    const rebuild: BuildStageResult = await buildStage({
-      workspaceRoot: input.workspaceRoot,
-      runCheck: input.runCheck,
-    });
-
-    history.push({
-      round,
-      errorSignature: currentSig,
-      errors: currentErrors,
-      patchesApplied: fixData.patches.length,
-      strategyUsed: strategyPrompt,
-    });
-
-    if (rebuild.success) {
-      return {
-        terminalState: "success",
-        success: true,
-        rounds: round,
-        history,
-        reason: `Build succeeded after fix round ${round}`,
-      };
-    }
-
-    // Update errors and signature counts for next round
-    currentErrors = rebuild.errors;
-    currentSig = rebuild.signature ?? "unknown_error";
-    signatureCounts.set(currentSig, (signatureCounts.get(currentSig) ?? 0) + 1);
+  const first = await ask();
+  try {
+    return applyPatches(input.workspaceRoot, input.programName, first.data.patches);
+  } catch (err: unknown) {
+    if (!(err instanceof ToolRefusedError)) throw err;
+    messages.push(
+      { role: "user", content: `Your last patch could not be used. ${err.userMessage}\nYour patch was:\n${first.raw}\nSend a corrected JSON patch object.` },
+    );
   }
-
-  const finalSigCount = signatureCounts.get(currentSig) ?? 0;
-  return {
-    terminalState: finalSigCount >= 3 ? "cycle_detected" : "unrecoverable_tool_error",
-    success: false,
-    rounds: maxRounds,
-    history,
-    reason: `Build still failing after maximum fix rounds (${maxRounds})`,
-    finalError: currentSig,
-  };
+  const second = await ask();
+  return applyPatches(input.workspaceRoot, input.programName, second.data.patches);
 }

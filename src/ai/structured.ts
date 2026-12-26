@@ -26,15 +26,30 @@ export interface StructuredOutputBase {
   uncertainty?: string;
 }
 
+const MAX_JSON_STARTS = 50;
+
 /**
- * Strips markdown fences, preambles, and postambles, extracting valid JSON.
+ * Finds the JSON value in a model answer. Text around it and markdown fences are ignored. Fences are
+ * not used as borders, because generated code can contain ``` inside a JSON string.
  */
 export function extractJson(text: string): unknown {
-  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenceMatch ? fenceMatch[1].trim() : text.trim();
-
-  const substring = findBalancedJsonSubstring(candidate);
-  return JSON.parse(substring);
+  let firstError: unknown;
+  let from = 0;
+  for (let i = 0; i < MAX_JSON_STARTS; i++) {
+    const offset = text.slice(from).search(/[{[]/);
+    if (offset === -1) break;
+    const start = from + offset;
+    try {
+      return JSON.parse(findBalancedJsonSubstring(text.slice(start)));
+    } catch (err: unknown) {
+      firstError ??= err;
+      from = start + 1;
+      // A cut-off object must be reported as broken, not replaced by a value found inside it.
+      if (text[start + 1] === '"' || /^\s*"/.test(text.slice(start + 1))) break;
+    }
+  }
+  if (firstError) throw firstError;
+  return JSON.parse(text.trim());
 }
 
 /**
@@ -165,7 +180,8 @@ export async function generateStructured<T extends StructuredOutputBase>(
       break;
     }
 
-    const parseResult = strictSchema.safeParse(parsedJson);
+    // Extra fields get one repair request. If they are the only problem left, they are dropped.
+    const parseResult = (repair < maxRepairs ? strictSchema : schema).safeParse(parsedJson);
     if (parseResult.success) {
       const data = parseResult.data as T;
       if (isEmptyContent(data)) {

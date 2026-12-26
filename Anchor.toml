@@ -13,5 +13,4 @@ wallet = "~/.config/solana/id.json"
 
 [scripts]
 build = "anchor build --program-name solanapilot_registry"
-deploy-devnet = "anchor deploy --program-name solanapilot_registry"
 test = "npx vitest run --config tests/vitest.config.ts"

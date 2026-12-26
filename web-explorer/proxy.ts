@@ -79,13 +79,6 @@ export async function proxy(request: NextRequest, event: NextFetchEvent): Promis
 }
 
 export const config = {
-  matcher: [
-    {
-      source: "/((?!_next/static|_next/image|favicon.ico|images/|fonts/).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  // No exception for prefetches: the client chooses those headers, so they must not skip the checks.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|images/|fonts/).*)"],
 };

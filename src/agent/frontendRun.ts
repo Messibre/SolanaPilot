@@ -1,0 +1,48 @@
+/**
+ * Creates the web app for a built program: generate, show, write. Installing and starting it is a
+ * separate step the user starts.
+ * Boundary constraint: Zero vscode imports allowed.
+ */
+
+import type { LlmClient } from "../ai/types";
+import type { BudgetsConfig } from "../core/config";
+import { RunCancelledError } from "../core/errors";
+import type { Cluster } from "../deploy/types";
+import { safeWriteFiles } from "../security/safeWrite";
+import { BudgetTracker } from "./budget";
+import { BudgetedClient } from "./budgetedClient";
+import type { RunHost } from "./host";
+import { DeclinedError } from "./runContext";
+import { chooseProgram } from "./writeFlow";
+import { frontendStage } from "./stages/frontend";
+
+export interface FrontendRunInput {
+  root: string;
+  prompt: string;
+  client: LlmClient;
+  cluster: Cluster;
+  host: RunHost;
+  budgets: BudgetsConfig;
+  signal?: AbortSignal;
+}
+
+/** Returns the written paths. Throws typed errors; DeclinedError when the user said no. */
+export async function createFrontend(input: FrontendRunInput): Promise<string[]> {
+  const { root, host, signal } = input;
+  const now = (): number => Date.now();
+  const client = new BudgetedClient(input.client, new BudgetTracker(input.budgets, { now, modelTimeOnly: true }), now);
+  const programName = chooseProgram(root, input.prompt);
+
+  host.emit({ type: "step", step: "files", status: "running", text: `Writing a web app for ${programName}` });
+  const files = await frontendStage({ client, workspaceRoot: root, programName, cluster: input.cluster, userPrompt: input.prompt, signal });
+  if (files.length > 0) {
+    const approved = await host.approve({ kind: "write", files }, signal);
+    if (signal?.aborted) throw new RunCancelledError();
+    if (!approved) throw new DeclinedError("You did not approve the files. Nothing was written.");
+    safeWriteFiles(root, files.map((file) => ({ path: file.path, content: file.after })));
+  }
+  const paths = files.map((file) => file.path);
+  host.emit({ type: "filesWritten", paths });
+  host.emit({ type: "step", step: "files", status: "done", text: `Web app ready in the folder app` });
+  return paths;
+}

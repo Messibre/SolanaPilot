@@ -29,7 +29,7 @@ describe("redact", () => {
     });
 
     it("redacts private key blocks", () => {
-      const input = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----";
+      const input = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----";
       expect(redactString(input)).toBe("[redacted:private_key]");
     });
 
@@ -115,6 +115,12 @@ describe("redact", () => {
       const normalArray = [1, 2, 3, 4, 5];
       expect(redact(normalArray)).toEqual([1, 2, 3, 4, 5]);
     });
+  });
+
+  it("removes the key from an RPC address", () => {
+    for (const text of ["https://x.helius-rpc.com/?api-key=abcd1234-ef", "https://x.com/?a=1&apiKey=abcd1234-ef", "wss://x.com/?token=abcd1234-ef"]) {
+      expect(redactString(text)).not.toContain("abcd1234");
+    }
   });
 
   describe("under-redaction documented limits", () => {

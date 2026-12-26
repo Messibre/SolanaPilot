@@ -1,257 +1,291 @@
-import * as path from "path";
+/** The SolanaPilot panel: connects the web page, the session and VS Code. */
+
+import { randomBytes } from "node:crypto";
+import * as path from "node:path";
 import * as vscode from "vscode";
-import { createChatLlmClient, getAgentBudgets } from "../aiClient";
-import { buildWorkspaceContext } from "../contextBuilder";
-import type { AgentRunDeps, RunResult } from "./handlers/agentRun";
-import { handleChatMessage } from "./handlers/ask";
-import { handleShowDraft } from "./handlers/draft";
-import { handleInsertCode } from "./handlers/insertCode";
-import { PreviewManager } from "./handlers/preview";
+import { createTestRunner } from "../agent/testRunner";
+import type { RunSummary } from "../agent/runContext";
+import { modelFor } from "../ai/createClient";
+import { PROVIDERS } from "../ai/models";
+import type { LlmClient } from "../ai/types";
+import type { Logger } from "../core/logger";
+import type { ProviderId } from "../core/validation";
+import { createChain } from "../deploy/chain";
+import { resolveDeployTarget } from "../deploy/target";
+import { runProcess } from "../exec/processRunner";
+import { checkTools, type ToolCheck } from "../exec/toolCheck";
+import type { ProcessRunner } from "../exec/types";
+import { showDiff } from "../vscodeAdapters/diffView";
+import { getProviderKey } from "../vscodeAdapters/secretStorage";
+import { createGateway, readConfig, readDeploySettings, saveProvider, settings } from "../vscodeAdapters/settings";
+import { buildWorkspaceContext } from "../workspace/context";
 import { HistoryStore } from "./history";
 import { buildChatHtml } from "./html";
 import {
   safeParseIncomingWebviewMessage,
-  type ProviderId,
+  type IncomingWebviewMessage,
+  type PanelAction,
+  type PanelSettings,
   type WebviewOutgoingMessage,
 } from "./protocol";
+import { errorMessage } from "./results";
+import { ChatSession, type SessionDeps } from "./session";
 
-/** Host dependencies of the panel; tests inject a scripted model client and process runner. */
+const RUN_CODE_KEY = "solanaPilot.runCodeAccepted";
+const PROVIDER_CHOSEN_KEY = "solanaPilot.providerChosen";
+
 export interface ChatPanelDeps {
-  agentDeps: () => AgentRunDeps;
+  logger: Logger;
+  /** Replaced in tests. */
+  runner?: ProcessRunner;
+  createClient?: () => Promise<LlmClient>;
 }
 
-const defaultDeps: ChatPanelDeps = {
-  agentDeps: () => ({ client: createChatLlmClient(), budgets: getAgentBudgets() }),
-};
+export function workspaceRoot(): string | undefined {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
 
 export class ChatPanel {
-  private panel: vscode.WebviewPanel;
-  private readonly history: HistoryStore;
-  private readonly previewManager = new PreviewManager();
   private static instance: ChatPanel | undefined;
-  /** Incremented per run and on cancel: results of a cancelled run are dropped, not shown. */
-  private runToken = 0;
-  private runInFlight = false;
-  /** Aborts the in-flight run's provider request (and stops the agent pipeline) on "Cancel run". */
-  private runAbort: AbortController | undefined;
+  private static lastSummary: RunSummary | undefined;
+
+  private readonly panel: vscode.WebviewPanel;
+  private readonly session: ChatSession;
+  private readonly history: HistoryStore;
+  private readonly runner: ProcessRunner;
+  private tools: ToolCheck[] | undefined;
+  private isReady = false;
+  private queue: WebviewOutgoingMessage[] = [];
+
+  /** The report of the last run in this window, without internal error objects. */
+  public static get lastReceipt(): Omit<RunSummary, "failure"> | undefined {
+    if (!ChatPanel.lastSummary) return undefined;
+    const receipt = { ...ChatPanel.lastSummary };
+    delete receipt.failure;
+    return receipt;
+  }
+
+  public static createOrShow(context: vscode.ExtensionContext, deps: ChatPanelDeps): ChatPanel {
+    if (ChatPanel.instance) ChatPanel.instance.panel.reveal(undefined, false);
+    else ChatPanel.instance = new ChatPanel(context, deps);
+    return ChatPanel.instance;
+  }
+
+  public static refresh(): void {
+    void ChatPanel.instance?.sendSettings();
+  }
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly deps: ChatPanelDeps,
   ) {
-    this.history = new HistoryStore(() => {
-      const config = vscode.workspace.getConfiguration("solanaPilot");
-      return config.get<number>("maxHistoryMessages", 10);
+    this.runner = deps.runner ?? runProcess;
+    this.history = new HistoryStore(() => settings().get<number>("maxHistoryMessages") ?? 10);
+    const media = vscode.Uri.joinPath(context.extensionUri, "media");
+    this.panel = vscode.window.createWebviewPanel("solanaPilot", "SolanaPilot", vscode.ViewColumn.Beside, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [media],
     });
-
-    const mediaUri = context.extensionUri
-      ? vscode.Uri.joinPath(context.extensionUri, "media")
-      : vscode.Uri.file(path.join(context.extensionPath, "media"));
-
-    this.panel = vscode.window.createWebviewPanel(
-      "solanaCopilot",
-      "SolanaPilot",
-      vscode.ViewColumn.Beside,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [mediaUri],
-      },
-    );
-
-    const nonce = this.createNonce();
-    const styleUri = this.panel.webview
-      .asWebviewUri(
-        vscode.Uri.joinPath(context.extensionUri, "media", "chat.css"),
-      )
-      .toString();
-    const scriptUri = this.panel.webview
-      .asWebviewUri(
-        vscode.Uri.joinPath(context.extensionUri, "media", "chat.js"),
-      )
-      .toString();
-    this.panel.webview.html = buildChatHtml({
-      cspSource: this.panel.webview.cspSource,
-      styleUri,
-      scriptUri,
-      nonce,
-    });
-
-    this.setupMessageHandler();
-
+    const uri = (file: string): string => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, file)).toString();
+    this.session = new ChatSession(this.sessionDeps());
+    this.panel.webview.onDidReceiveMessage((raw: unknown) => this.receive(raw));
     this.panel.onDidDispose(() => {
+      this.session.cancel();
       ChatPanel.instance = undefined;
     });
+    this.panel.webview.html = buildChatHtml({
+      cspSource: this.panel.webview.cspSource,
+      styleUri: uri("chat.css"),
+      scriptUri: uri("chat.js"),
+      nonce: randomBytes(24).toString("base64url"),
+    });
   }
 
-  public static createOrShow(
-    context: vscode.ExtensionContext,
-    deps: ChatPanelDeps = defaultDeps,
-  ): ChatPanel {
-    if (ChatPanel.instance) {
-      ChatPanel.instance.panel.reveal(vscode.ViewColumn.Beside);
-      return ChatPanel.instance;
+  /** Starts a run from a command. */
+  public start(text: string, intent: Parameters<ChatSession["start"]>[1]): Promise<void> {
+    return this.session.start(text, intent);
+  }
+
+  private sessionDeps(): SessionDeps {
+    const { secrets, globalState } = this.context;
+    const gateway = () => createGateway(secrets, (text) => this.send({ type: "notice", text }));
+    return {
+      send: (message) => this.send(message),
+      history: this.history,
+      getClient: this.deps.createClient ?? (async () => {
+        const client = gateway();
+        await client.assertReady();
+        return client;
+      }),
+      getOptionalClient: this.deps.createClient ?? (async () => gateway()),
+      budgets: () => readConfig().budgets,
+      workspaceRoot,
+      buildContext: () => this.buildContext(),
+      services: () => ({
+        runner: this.runner,
+        createChain,
+        runTests: createTestRunner(this.runner),
+        resolveTarget: (signal) =>
+          resolveDeployTarget({ settings: readDeploySettings(), runner: this.runner, createChain, cwd: workspaceRoot() ?? "", signal }),
+      }),
+      cluster: () => readDeploySettings().cluster,
+      runCodeAccepted: () => globalState.get<boolean>(RUN_CODE_KEY) === true,
+      acceptRunCode: async () => globalState.update(RUN_CODE_KEY, true),
+      onSummary: (summary) => {
+        ChatPanel.lastSummary = summary;
+        this.deps.logger.info("run", "end", summary.text, { outcome: summary.outcome, durationMs: summary.durationMs });
+      },
+      onEvent: (event) => {
+        if (event.type === "log") this.deps.logger.debug("run", event.step, event.text.trimEnd());
+        if (event.type === "step") this.deps.logger.info("run", event.step, `${event.status}: ${event.text}`);
+      },
+    };
+  }
+
+  private buildContext() {
+    const root = workspaceRoot();
+    if (!root) return { text: "", blocked: [] };
+    const active = vscode.window.activeTextEditor?.document.uri;
+    const relative = active?.scheme === "file" ? path.relative(root, active.fsPath) : undefined;
+    return buildWorkspaceContext(root, relative);
+  }
+
+  private async receive(raw: unknown): Promise<void> {
+    const parsed = safeParseIncomingWebviewMessage(raw);
+    if (!parsed.success) {
+      this.deps.logger.warn("panel", "message", "The panel sent an unknown message.");
+      return;
     }
-
-    ChatPanel.instance = new ChatPanel(context, deps);
-    return ChatPanel.instance;
+    try {
+      await this.handle(parsed.data);
+    } catch (err: unknown) {
+      const message = errorMessage(err);
+      this.deps.logger.error("panel", parsed.data.type, message.text, "internal", { detail: message.detail });
+      this.send(message);
+    }
   }
 
-  private setupMessageHandler(): void {
-    this.panel.webview.onDidReceiveMessage(async (rawMessage: unknown) => {
-      try {
-        const parseResult = safeParseIncomingWebviewMessage(rawMessage);
-        if (!parseResult.success) {
-          const issueMsg = parseResult.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join("; ");
-          this.sendToWebview({
-            type: "error",
-            text: `Invalid message payload: ${issueMsg}`,
-          });
-          return;
-        }
-
-        const message = parseResult.data;
-        const sendMessage = (msg: WebviewOutgoingMessage) =>
-          this.sendToWebview(msg);
-        const runMessenger = () => {
-          const token = ++this.runToken;
-          this.runInFlight = true;
-          const abort = new AbortController();
-          this.runAbort = abort;
-          let failed = false;
-          const send = (msg: WebviewOutgoingMessage) => {
-            if (token !== this.runToken) return; // run was cancelled: drop late results
-            if (msg.type === "error") failed = true;
-            this.sendToWebview(msg);
-          };
-          const finish = (result: RunResult | undefined) => {
-            if (token !== this.runToken) return;
-            this.runInFlight = false;
-            this.runAbort = undefined;
-            const outcome = result?.outcome ?? (failed ? "failed" : "done");
-            this.sendToWebview({ type: "runEnded", outcome, text: result?.text });
-          };
-          return { send, finish, signal: abort.signal };
-        };
-        const buildContext = () => this.buildChatContext();
-        const createNonce = () => this.createNonce();
-
-        switch (message.type) {
-          case "ready":
-            this.sendSettings();
-            break;
-          case "setProvider":
-            await this.setProvider(message.provider, message.model);
-            break;
-          case "cancelRun":
-            this.cancelRun();
-            break;
-          case "ask":
-          case "rerun": {
-            const run = runMessenger();
-            const result = await handleChatMessage(
-              message.text,
-              message.mode,
-              message.type === "ask",
-              {
-                history: this.history,
-                previewManager: this.previewManager,
-                buildContext,
-                createNonce,
-                send: run.send,
-                signal: run.signal,
-                agentDeps: this.deps.agentDeps,
-              },
-            );
-            run.finish(result);
-            break;
-          }
-          case "showDraft":
-            await handleShowDraft(
-              message.text,
-              this.history,
-              buildContext,
-              sendMessage,
-            );
-            break;
-          case "insertCode":
-            await handleInsertCode(message.code, sendMessage);
-            break;
-          case "workspacePreviewChoice":
-            this.previewManager.handleChoice(message.previewId, message.choice);
-            break;
-          case "workspacePreviewDiff":
-            await this.previewManager.handleDiff(message.previewId);
-            break;
-          case "clearHistory":
-            this.history.clear();
-            break;
-        }
-      } catch (error) {
-        console.error("[SolanaPilot] Error handling message:", error);
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        this.sendToWebview({ type: "error", text: errorMessage });
+  private async handle(message: IncomingWebviewMessage): Promise<void> {
+    switch (message.type) {
+      case "ready":
+        this.isReady = true;
+        await this.sendSettings();
+        for (const queued of this.queue.splice(0)) this.send(queued);
+        if (!this.tools) await this.refreshTools();
+        return;
+      case "ask":
+        return this.session.ask(message.text, message.mode);
+      case "cancelRun":
+        return this.session.cancel();
+      case "clearHistory":
+        return this.history.clear();
+      case "approval":
+        return this.session.answer(message.id, message.approved);
+      case "viewDiff": {
+        const change = this.session.findChange(message.id, message.path);
+        if (change) await showDiff(message.id, change);
+        return;
       }
-    });
-  }
-
-  private createNonce(): string {
-    const chars =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let nonce = "";
-    for (let index = 0; index < 32; index++) {
-      nonce += chars.charAt(Math.floor(Math.random() * chars.length));
+      case "insertCode":
+        return this.insertCode(message.code);
+      case "setProvider":
+        await saveProvider(message.provider, message.model);
+        await this.context.globalState.update(PROVIDER_CHOSEN_KEY, true);
+        return this.sendSettings();
+      case "action":
+        return this.runAction(message.action);
     }
-    return nonce;
   }
 
-  private async buildChatContext(): Promise<string> {
-    const workspaceContext = await buildWorkspaceContext();
-    const historyString = this.history.formatForPrompt();
-
-    if (!workspaceContext) {
-      return `## Recent Conversation:\n${historyString}`;
+  private async runAction(action: PanelAction): Promise<void> {
+    const command = (id: string, ...args: unknown[]) => vscode.commands.executeCommand(id, ...args);
+    switch (action) {
+      case "checkTools":
+        return this.refreshTools();
+      case "setKey":
+        await command("solanaPilot.setApiKey", readConfig().provider);
+        return this.sendSettings();
+      case "startApp":
+        return this.startWebApp();
+      case "openExplorer": {
+        const id = ChatPanel.lastSummary?.deployed?.programId;
+        if (id) await vscode.env.openExternal(vscode.Uri.parse(`https://explorer.solana.com/address/${id}?cluster=devnet`));
+        return;
+      }
+      case "installHelp":
+        await vscode.env.openExternal(vscode.Uri.parse("https://www.anchor-lang.com/docs/installation"));
+        return;
+      case "getSol":
+        await vscode.env.openExternal(vscode.Uri.parse("https://faucet.solana.com"));
+        return;
+      case "openFolder":
+        await command("workbench.action.files.openFolder");
+        return;
+      case "openSettings":
+        await command("workbench.action.openSettings", "solanaPilot");
+        return;
+      case "testConnection":
+      case "showLogs":
+      case "exportReceipt":
+        await command(`solanaPilot.${action}`);
+        return;
+      case "deploy":
+        return this.start("Deploy my program", "deploy");
+      case "frontend":
+        return this.start("Create a web app for my program", "frontend");
     }
-
-    return `## Recent Conversation:\n${historyString}\n\n## Workspace Context:\n${workspaceContext}`;
   }
 
-  private sendSettings(): void {
-    const config = vscode.workspace.getConfiguration("solanaPilot");
-    this.sendToWebview({
-      type: "settings",
-      provider: config.get<ProviderId>("provider", "gemini"),
-      model: config.get<string>("model", ""),
-    });
+  private async insertCode(code: string): Promise<void> {
+    const editor = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
+    if (!editor) return this.send({ type: "notice", text: "Open a file first. The code goes where your cursor is." });
+    await editor.edit((edit) => edit.insert(editor.selection.active, code));
+    this.send({ type: "insertCode" });
   }
 
-  /** The provider/model dropdowns write the real solanaPilot.* settings (user scope). */
-  private async setProvider(provider: ProviderId, model: string): Promise<void> {
-    const config = vscode.workspace.getConfiguration("solanaPilot");
-    await config.update("provider", provider, vscode.ConfigurationTarget.Global);
-    await config.update("model", model, vscode.ConfigurationTarget.Global);
-    this.sendSettings();
+  /** The commands are fixed text and run where the user can see and stop them. */
+  private startWebApp(): void {
+    const root = workspaceRoot();
+    if (!root) return;
+    const terminal = vscode.window.createTerminal({ name: "SolanaPilot web app", cwd: path.join(root, "app") });
+    terminal.show();
+    terminal.sendText("npm install --ignore-scripts --no-audit --no-fund");
+    terminal.sendText("npm run dev");
   }
 
-  /**
-   * Cancels the current run: aborts the in-flight provider request (which also stops the agent
-   * pipeline before its next stage), cancels a pending file preview, and drops any late result.
-   */
-  private cancelRun(): void {
-    if (!this.runInFlight) return;
-    this.runToken++;
-    this.runInFlight = false;
-    this.runAbort?.abort();
-    this.runAbort = undefined;
-    this.previewManager.cancelPending();
-    this.sendToWebview({ type: "runEnded", outcome: "cancelled", text: "Run cancelled." });
+  public async refreshTools(): Promise<void> {
+    this.tools = await checkTools(this.runner, workspaceRoot() ?? this.context.extensionPath);
+    await this.sendSettings();
   }
 
-  private sendToWebview(message: WebviewOutgoingMessage): void {
-    void this.panel.webview.postMessage(message);
+  private async keyState(provider: ProviderId, customUrl: string): Promise<PanelSettings["key"]> {
+    if (!PROVIDERS[provider].needsKey) return "not needed";
+    return (await getProviderKey(this.context.secrets, provider, customUrl)) ? "saved" : "missing";
+  }
+
+  private async sendSettings(): Promise<void> {
+    try {
+      const config = readConfig();
+      const isSet = settings().inspect("provider")?.globalValue !== undefined;
+      this.send({
+        type: "settings",
+        provider: config.provider,
+        model: modelFor(config.provider, config),
+        providers: (Object.keys(PROVIDERS) as ProviderId[]).map((id) => ({ id, ...PROVIDERS[id] })),
+        providerChosen: isSet || this.context.globalState.get<boolean>(PROVIDER_CHOSEN_KEY) === true,
+        key: await this.keyState(config.provider, config.customEndpoint.baseUrl),
+        tools: this.tools,
+        hasFolder: workspaceRoot() !== undefined,
+        running: this.session.isRunning,
+      });
+    } catch (err: unknown) {
+      this.send(errorMessage(err));
+    }
+  }
+
+  private send(message: WebviewOutgoingMessage): void {
+    if (this.isReady) void this.panel.webview.postMessage(message);
+    else this.queue.push(message);
   }
 }
-

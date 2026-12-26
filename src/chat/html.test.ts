@@ -39,23 +39,16 @@ describe("Webview HTML Builder (T-051)", () => {
     expect(bodyWithoutCsp).not.toMatch(/https?:\/\//i);
   });
 
-  it("contains accessible pipeline progress view with aria-live", () => {
+  it("blocks a changed base address and form posts", () => {
     const html = buildChatHtml(defaultOptions);
-    expect(html).toContain('aria-live="polite"');
-    expect(html).toContain('id="pipeline-progress"');
-    expect(html).toContain('id="budget-meter"');
-    expect(html).toContain('id="plan-preview"');
-    expect(html).toContain('id="build-log"');
-    expect(html).toContain('id="review-findings"');
-    expect(html).toContain('id="receipt-summary"');
-    expect(html).toContain('id="error-banner"');
+    expect(html).toContain("base-uri 'none'");
+    expect(html).toContain("form-action 'none'");
   });
 
-  it("contains provider and model selector with accessible labels", () => {
+  it("announces the conversation and the status, and labels every field", () => {
     const html = buildChatHtml(defaultOptions);
-    expect(html).toContain('id="provider-select"');
-    expect(html).toContain('id="model-select"');
-    expect(html).toContain('aria-label="Select AI Provider"');
-    expect(html).toContain('aria-label="Select Model"');
+    expect(html).toContain('role="log"');
+    expect(html).toContain('role="status"');
+    for (const id of ["input", "provider", "model"]) expect(html).toContain(`<label for="${id}"`);
   });
 });

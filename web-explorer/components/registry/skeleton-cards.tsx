@@ -4,6 +4,7 @@ export function SkeletonGrid() {
   return (
     <div
       className="rounded-lg border border-border bg-surface overflow-hidden"
+      role="status"
       aria-label="Loading registry programs"
       aria-busy="true"
     >
@@ -33,6 +34,7 @@ export function SkeletonStats() {
   return (
     <div
       className="grid grid-cols-3 gap-3"
+      role="status"
       aria-label="Loading statistics"
       aria-busy="true"
     >

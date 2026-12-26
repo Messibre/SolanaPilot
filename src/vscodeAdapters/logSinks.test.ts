@@ -13,6 +13,7 @@ vi.mock("vscode", () => ({
   },
 }));
 
+import * as vscode from "vscode";
 import { JsonlFileSink, OutputChannelSink, exportRunReceipt } from "./logSinks";
 
 describe("Telemetry Sinks & Rotation (T-052)", () => {
@@ -158,7 +159,8 @@ describe("Telemetry Sinks & Rotation (T-052)", () => {
     };
 
     const targetFile = path.join(tempDir, "receipt.json");
-    await exportRunReceipt(receipt, targetFile);
+    vi.mocked(vscode.window.showSaveDialog).mockResolvedValueOnce(vscode.Uri.file(targetFile));
+    expect(await exportRunReceipt(receipt, tempDir)).toBe(targetFile);
 
     expect(fs.existsSync(targetFile)).toBe(true);
     const content = fs.readFileSync(targetFile, "utf8");

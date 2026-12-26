@@ -17,7 +17,7 @@ export async function GET() {
         provider: i.provider,
         providerAccountId: i.providerAccountId,
       })),
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json(
       { error: "Failed to retrieve account identities." },

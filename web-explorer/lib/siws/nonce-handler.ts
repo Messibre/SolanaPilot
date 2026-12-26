@@ -1,8 +1,10 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { enforceRateLimit, type RateLimiter } from "@/lib/http";
+import { enforceRateLimit, serverCookie, type RateLimiter } from "@/lib/http";
 import type { NonceStore } from "./nonce-store";
 
+/** Remembers in the browser which nonce it asked for. */
+export const NONCE_COOKIE = "sp_nonce";
 const NONCE_TTL_MS = 5 * 60 * 1000;
 
 /**
@@ -16,10 +18,12 @@ export function createNonceHandler(deps: { store: NonceStore; limiter: RateLimit
 
     try {
       const { nonce, expiresAt } = await deps.store.createNonce(NONCE_TTL_MS);
-      return NextResponse.json(
+      const res = NextResponse.json(
         { nonce, expiresAt: expiresAt.toISOString() },
         { status: 200, headers: { "Cache-Control": "no-store" } },
       );
+      res.cookies.set(NONCE_COOKIE, nonce, serverCookie(NONCE_TTL_MS / 1000));
+      return res;
     } catch {
       console.warn("[auth] nonce store unavailable: answering 503 auth_unavailable");
       return NextResponse.json(

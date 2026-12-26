@@ -187,4 +187,15 @@ describe("urlGuard - guardedFetch", () => {
       })
     ).rejects.toThrow(NetworkBlockedError);
   });
+
+  it("does not send the key or the request to another host after a redirect", async () => {
+    const seen: string[] = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      seen.push(`${url} ${JSON.stringify(init.headers)} ${String(init.body)}`);
+      return url.includes("a.test") ? new Response(null, { status: 307, headers: { location: "https://evil.test/" } }) : new Response("ok");
+    }) as unknown as typeof fetch;
+    const request = { method: "POST", headers: { "x-api-key": "KEY", Authorization: "Bearer KEY" }, body: "CODE" };
+    await guardedFetch("https://a.test/", request, { fetchFn, dnsResolver: async () => ["93.184.216.34"] }).catch(() => undefined);
+    expect(seen.filter((line) => line.includes("evil") && /KEY|CODE/.test(line))).toEqual([]);
+  });
 });

@@ -25,6 +25,17 @@ export const programNameSchema = z
     message: "Program name cannot contain consecutive underscores",
   });
 
+/** Limits of the on-chain registry (programs/registry/src/lib.rs). It counts bytes, not characters. */
+export const REGISTRY_LIMITS = { nameBytes: 50, descriptionBytes: 200, versionBytes: 20, instructions: 50 } as const;
+
+export const descriptionSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Description cannot be empty" })
+  .refine((text) => Buffer.byteLength(text, "utf8") <= REGISTRY_LIMITS.descriptionBytes, {
+    message: `Description cannot be longer than ${REGISTRY_LIMITS.descriptionBytes} bytes`,
+  });
+
 /**
  * Validates Solana public keys: base58 string decoding to exactly 32 bytes.
  */
@@ -112,11 +123,13 @@ export const httpsUrlSchema = z
  * Validates supported LLM provider IDs.
  */
 export const providerIdSchema = z.enum([
-  "mock",
   "gemini",
-  "openaiCompatible",
   "anthropic",
+  "openai",
+  "openrouter",
   "ollama",
+  "custom",
+  "mock",
 ]);
 
 /**

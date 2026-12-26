@@ -122,6 +122,8 @@ async function handleRpc(req) {
   switch (method) {
     case "getHealth":
       return ok("ok");
+    case "getGenesisHash":
+      return ok("MockGenesis11111111111111111111111111111111");
     case "getVersion":
       return ok({ "solana-core": "2.1.0-mock", "feature-set": 0 });
     case "getSlot":

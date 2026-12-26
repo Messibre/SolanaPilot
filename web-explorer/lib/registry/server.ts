@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { fetchRegistryEntries, RegistryError } from "@/lib/solana";
+import { readRegistry, RegistryError } from "@/lib/solana";
 import { filterByAuthorities, type ProgramRecord, type RegistryErrorCode } from "./index";
 
 export type RegistryLoad =
@@ -9,7 +9,7 @@ export type RegistryLoad =
 
 async function loadRegistry(): Promise<{ ok: true; entries: ProgramRecord[]; skipped: number } | { ok: false; code: RegistryErrorCode }> {
   try {
-    const r = await fetchRegistryEntries();
+    const r = await readRegistry();
     return { ok: true, entries: r.entries, skipped: r.skipped };
   } catch (err) {
     const code = err instanceof RegistryError ? err.code : "decode_failed";

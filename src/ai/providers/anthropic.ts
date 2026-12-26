@@ -1,219 +1,92 @@
 /**
- * Anthropic Claude provider using the Messages API.
- * Strictly fetch-based without third-party SDKs per Agent.md §7.
- * Adheres strictly to Agent.md §6, §10, and §13.
+ * Anthropic Claude through the Messages API.
+ * Current models reject `temperature`, so it is never sent.
  * Zero vscode imports allowed.
  */
 
-import type { LlmClient, LlmRequest, LlmResult } from "../types";
-import { guardedFetch } from "../../security/urlGuard";
-import { redact } from "../../security/redact";
-import {
-  AuthError,
-  DomainRefusalError,
-  ParseFailureError,
-  ProviderError,
-  ProviderRateLimitedError,
-  ProviderTimeoutError,
-  SolanaPilotError,
-  classify,
-} from "../../core/errors";
+import { DomainRefusalError } from "../../core/errors";
+import { defaultModel, PROVIDERS } from "../models";
+import type { LlmClient, LlmMessage, LlmRequest, LlmResult } from "../types";
+import { callProvider, cutOffError, DEFAULT_MAX_TOKENS, readJson, requireText } from "./http";
+
+const LABEL = PROVIDERS.anthropic.label;
+const API_VERSION = "2023-06-01";
 
 export interface AnthropicClientOptions {
-  apiKey?: string;
+  apiKey: string;
+  defaultModel?: string;
   baseUrl?: string;
   isLocal?: boolean;
-  defaultModel?: string;
-  apiVersion?: string;
   fetchFn?: typeof fetch;
+}
+
+interface MessagesResponse {
+  content?: Array<{ type?: string; text?: string }>;
+  stop_reason?: string;
+  usage?: { input_tokens?: number; output_tokens?: number };
+}
+
+/** The API takes system text in its own field, not as a message. */
+export function splitSystem(req: LlmRequest): { system?: string; messages: LlmMessage[] } {
+  const parts = [req.system, ...req.messages.filter((m) => m.role === "system").map((m) => m.content)];
+  const system = parts.map((p) => p?.trim()).filter(Boolean).join("\n\n");
+  return { system: system || undefined, messages: req.messages.filter((m) => m.role !== "system") };
 }
 
 export class AnthropicClient implements LlmClient {
   public readonly id = "anthropic" as const;
-  private readonly apiKey?: string;
   private readonly baseUrl: string;
-  private readonly isLocal: boolean;
-  private readonly defaultModel: string;
-  private readonly apiVersion: string;
-  private readonly fetchFn?: typeof fetch;
+  private readonly model: string;
 
-  constructor(options?: AnthropicClientOptions) {
-    this.apiKey = options?.apiKey;
-    this.baseUrl = options?.baseUrl ?? "https://api.anthropic.com";
-    this.isLocal = options?.isLocal ?? false;
-    this.defaultModel = options?.defaultModel ?? "claude-3-5-sonnet-20241022";
-    this.apiVersion = options?.apiVersion ?? "2023-06-01";
-    this.fetchFn = options?.fetchFn;
+  constructor(private readonly options: AnthropicClientOptions) {
+    this.baseUrl = (options.baseUrl ?? "https://api.anthropic.com").replace(/\/+$/, "");
+    this.model = options.defaultModel ?? defaultModel("anthropic");
   }
 
   public async generate(req: LlmRequest): Promise<LlmResult> {
-    const endpoint = `${this.baseUrl.replace(/\/+$/, "")}/v1/messages`;
-    const model = req.model ?? this.defaultModel;
-
-    const { systemPrompt, messages } = this.formatMessages(req);
-
-    const body: Record<string, unknown> = {
-      model,
+    const { system, messages } = splitSystem(req);
+    const response = await this.call("/v1/messages", req.signal, {
+      model: this.model,
+      max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
       messages,
-      max_tokens: req.maxTokens ?? 4096,
-    };
-
-    if (systemPrompt) {
-      body.system = systemPrompt;
-    }
-    if (req.temperature !== undefined) {
-      body.temperature = req.temperature;
-    }
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      "anthropic-version": this.apiVersion,
-    };
-
-    if (this.apiKey && this.apiKey.trim().length > 0) {
-      headers["x-api-key"] = this.apiKey.trim();
-    }
-
-    try {
-      const response = await guardedFetch(
-        endpoint,
-        {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          signal: req.signal,
-        },
-        {
-          allowLoopback: this.isLocal,
-          fetchFn: this.fetchFn,
-        }
-      );
-
-      if (!response.ok) {
-        let errBody: string;
-        try {
-          errBody = await response.text();
-        } catch {
-          errBody = response.statusText;
-        }
-        throw this.mapHttpStatus(response.status, errBody);
-      }
-
-      return await this.parseResponse(response, model);
-    } catch (err: unknown) {
-      if (err instanceof SolanaPilotError) {
-        throw err;
-      }
-
-      const name = (err as Error)?.name;
-      const msg = String((err as Error)?.message ?? err);
-
-      if (name === "AbortError" || /abort|timed? out/i.test(msg)) {
-        throw new ProviderTimeoutError("Anthropic provider request timed out", err);
-      }
-
-      throw classify(err);
-    }
-  }
-
-  public async healthCheck(): Promise<void> {
-    await this.generate({
-      messages: [{ role: "user", content: "ping" }],
-      maxTokens: 5,
+      ...(system ? { system } : {}),
     });
-  }
-
-  private formatMessages(req: LlmRequest): {
-    systemPrompt: string | undefined;
-    messages: Array<{ role: "user" | "assistant"; content: string }>;
-  } {
-    const systemParts: string[] = [];
-    if (req.system && req.system.trim().length > 0) {
-      systemParts.push(req.system.trim());
-    }
-
-    const messages: Array<{ role: "user" | "assistant"; content: string }> = [];
-
-    for (const msg of req.messages) {
-      if (msg.role === "system") {
-        if (msg.content.trim().length > 0) {
-          systemParts.push(msg.content.trim());
-        }
-      } else {
-        messages.push({
-          role: msg.role,
-          content: msg.content,
-        });
-      }
-    }
-
-    const systemPrompt = systemParts.length > 0 ? systemParts.join("\n\n") : undefined;
-    return { systemPrompt, messages };
-  }
-
-  private async parseResponse(response: Response, model: string): Promise<LlmResult> {
-    const json = (await response.json()) as {
-      content?: Array<{ type?: string; text?: string }>;
-      stop_reason?: string;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
+    const json = await readJson<MessagesResponse>(LABEL, response);
     if (json.stop_reason === "refusal") {
-      throw new DomainRefusalError("Anthropic model refused to fulfill the prompt");
+      throw new DomainRefusalError(`${LABEL} declined this request. Change the wording and try again.`);
     }
+    if (json.stop_reason === "max_tokens") throw cutOffError(LABEL);
 
-    const textBlocks = json.content?.filter((b) => b.type === "text" && typeof b.text === "string");
-    const text = textBlocks?.map((b) => b.text).join("") ?? "";
-
-    if (text.trim().length === 0) {
-      throw new ParseFailureError("Anthropic provider returned empty content");
-    }
-
-    const usage = json.usage
-      ? {
-          promptTokens: json.usage.input_tokens ?? 0,
-          completionTokens: json.usage.output_tokens ?? 0,
-          totalTokens: (json.usage.input_tokens ?? 0) + (json.usage.output_tokens ?? 0),
-        }
-      : undefined;
-
+    const text = json.content?.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+    const promptTokens = json.usage?.input_tokens ?? 0;
+    const completionTokens = json.usage?.output_tokens ?? 0;
     return {
-      text,
-      provider: "anthropic",
-      model,
-      usage,
+      text: requireText(LABEL, text),
+      provider: this.id,
+      model: this.model,
+      usage: json.usage && { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
     };
   }
 
-  private mapHttpStatus(status: number, rawBody: string): SolanaPilotError {
-    const sanitizedMsg = String(redact(rawBody));
+  public async healthCheck(signal?: AbortSignal): Promise<void> {
+    await this.call(`/v1/models/${encodeURIComponent(this.model)}`, signal);
+  }
 
-    if (status === 401 || status === 403) {
-      return new AuthError(
-        `Anthropic authentication failed (${status}): ${sanitizedMsg}`
-      );
-    }
-
-    if (status === 429) {
-      return new ProviderRateLimitedError(
-        `Anthropic rate limit exceeded: ${sanitizedMsg}`
-      );
-    }
-
-    if (status === 500 || status === 503 || status === 529) {
-      return new ProviderError(
-        `Anthropic server error (${status}): ${sanitizedMsg}`,
-        true
-      );
-    }
-
-    if (status === 400) {
-      return new ProviderError(
-        `Anthropic bad request (${status}): ${sanitizedMsg}`,
-        false
-      );
-    }
-
-    return classify(new Error(`HTTP ${status}: ${sanitizedMsg}`));
+  private call(path: string, signal?: AbortSignal, body?: unknown): Promise<Response> {
+    return callProvider({
+      label: LABEL,
+      model: this.model,
+      url: `${this.baseUrl}${path}`,
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "anthropic-version": API_VERSION,
+        "x-api-key": this.options.apiKey.trim(),
+      },
+      body,
+      signal,
+      isLocal: this.options.isLocal,
+      fetchFn: this.options.fetchFn,
+    });
   }
 }

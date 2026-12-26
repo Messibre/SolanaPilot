@@ -22,11 +22,12 @@ The deploy step also generated a new, unfunded keypair on every run.
 
 **The new workflow** (`.github/workflows/deploy-registry.yml`, no Docker) runs two jobs:
 - **build:** runs on every push or PR that touches the program, IDL or workflow. It pins Agave
-  v2.1.21 and Anchor 0.31.0, runs `check-idl-sync` and `anchor build`, then checks that the built
+  v4.1.2 and Anchor 1.2.2, runs `check-idl-sync` and `anchor build`, then checks that the built
   IDL equals the committed `idl/` and that its address equals `HsgU4d…`. It uploads the `.so`
   and IDL as artifacts.
-- **deploy:** runs on pushes to `main`/`deploy` and on manual runs, in a GitHub environment
-  named `devnet`. It:
+- **deploy:** runs only when you start it by hand on `main` (Actions tab, "Run workflow"), in a
+  GitHub environment named `devnet`. A push does not start it. It checks the hash of every tool and
+  of the program, and that the RPC is devnet. Then it:
   1. Loads the keypair from a secret and checks that it is the program's upgrade authority.
   2. Compares the on-chain bytes with the build, and **skips** the upgrade when they are equal.
   3. Checks the SOL balance.
@@ -42,8 +43,9 @@ reported "unchanged", "changed and 100 bytes larger" (balance 4.2 SOL, needs abo
 key". The GitHub run itself has **not** run yet.
 
 **What you need to do (once):**
-1. In GitHub, go to repo → Settings → Secrets and variables → Actions → New repository secret, and
-   add **`DEVNET_DEPLOYER_KEYPAIR`**. Its value is the full contents of your wallet file
+1. In GitHub, go to repo → Settings → Environments → `devnet` → Add environment secret, and
+   add **`DEVNET_DEPLOYER_KEYPAIR`**. If it exists as a repository secret, delete it there: every
+   workflow of the repository can read that one. Its value is the full contents of your wallet file
    `~/.config/solana/id.json` (a JSON array of 64 numbers). This is a **private key**: paste it
    only into GitHub's secret form, never into chat, a file in the repo, or a log. A devnet-only
    wallet is safest. If this wallet also holds mainnet funds, move the upgrade authority to a new
@@ -51,7 +53,7 @@ key". The GitHub run itself has **not** run yet.
    `solana program set-upgrade-authority HsgU4d… --new-upgrade-authority <new pubkey> --skip-new-upgrade-authority-signer-check --url devnet`.
 2. Optional: add a `DEVNET_RPC_URL` secret with a keyed devnet RPC (Helius, QuickNode). The public
    endpoint can rate-limit dumps.
-3. Optional: under Settings → Environments → `devnet`, add yourself as a required reviewer, so
+3. In the same place, add yourself as a required reviewer and allow only the branch `main`, so
    every devnet upgrade waits for your click.
 4. Run the workflow once from the Actions tab ("Run workflow" on `main`). Expect it to report
    "On-chain program already equals this build" (assuming CI's build reproduces your local bytes).
@@ -116,7 +118,7 @@ cd web-explorer; $env:DATABASE_URL = "<neon direct production url>"; npm run db:
 
 **Check after deploying**
 - `https://<domain>/api/health` should return `ok`.
-- `https://<domain>/api/ready` should return 200; it shows the database is reachable.
+- `https://<domain>/api/ready` should return 200 and `{"status":"ready"}`. If not, the server log says why.
 - The home page lists programs, or shows the empty state while the registry has none.
 - `/robots.txt`, `/sitemap.xml`, `/llms.txt` and the share card all work. Test the card with any
   Open Graph preview tool.

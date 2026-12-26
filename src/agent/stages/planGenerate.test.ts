@@ -4,7 +4,6 @@
  */
 
 import { describe, it, expect } from "vitest";
-import path from "node:path";
 import { MockLlmClient } from "../../ai/providers/mock";
 import { planStage, type PlanOutput } from "./plan";
 import { generateStage } from "./generate";
@@ -34,7 +33,6 @@ describe("Stage: PLAN", () => {
     const plan = await planStage({
       client,
       userPrompt: "Build a secure vault program with deposits",
-      programName: "solana_vault",
     });
 
     expect(plan.programName).toBe("solana_vault");
@@ -105,17 +103,11 @@ describe("Stage: GENERATE", () => {
 
   it("produces validated files on happy path", async () => {
     const validGeneration = {
-      type: "full_program",
       programName: "token_locker",
-      description: "Lock tokens until timestamp",
       files: [
         {
           path: "programs/token_locker/src/lib.rs",
           content: "use anchor_lang::prelude::*;\n\ndeclare_id!(\"11111111111111111111111111111111\");",
-        },
-        {
-          path: "Anchor.toml",
-          content: "[programs.localnet]\ntoken_locker = \"11111111111111111111111111111111\"",
         },
       ],
       needsHumanReview: false,
@@ -127,19 +119,16 @@ describe("Stage: GENERATE", () => {
       client,
       workspaceRoot: MOCK_WORKSPACE,
       plan: samplePlan,
-      fileExists: () => false,
     });
 
     expect(output.programName).toBe("token_locker");
-    expect(output.files.length).toBe(2);
+    expect(output.files.length).toBe(1);
     expect(output.files[0].path).toBe("programs/token_locker/src/lib.rs");
   });
 
   it("rejects path traversal in file paths (relativeWorkspacePathSchema)", async () => {
     const traversalGeneration = {
-      type: "full_program",
       programName: "token_locker",
-      description: "Lock tokens until timestamp",
       files: [
         {
           path: "../outside/evil.rs",
@@ -158,16 +147,13 @@ describe("Stage: GENERATE", () => {
         client,
         workspaceRoot: MOCK_WORKSPACE,
         plan: samplePlan,
-        fileExists: () => false,
       })
     ).rejects.toThrow(SchemaViolationError);
   });
 
   it("rejects forbidden files in deny list via resolveInWorkspace (e.g. .git/config)", async () => {
     const forbiddenGeneration = {
-      type: "full_program",
       programName: "token_locker",
-      description: "Lock tokens until timestamp",
       files: [
         {
           path: ".git/config",
@@ -184,16 +170,13 @@ describe("Stage: GENERATE", () => {
         client,
         workspaceRoot: MOCK_WORKSPACE,
         plan: samplePlan,
-        fileExists: () => false,
       })
     ).rejects.toThrow(ToolRefusedError);
   });
 
   it("rejects keypair and id.json files via resolveInWorkspace", async () => {
     const keypairGeneration = {
-      type: "full_program",
       programName: "token_locker",
-      description: "Lock tokens until timestamp",
       files: [
         {
           path: "target/deploy/my_program-keypair.json",
@@ -210,7 +193,6 @@ describe("Stage: GENERATE", () => {
         client,
         workspaceRoot: MOCK_WORKSPACE,
         plan: samplePlan,
-        fileExists: () => false,
       })
     ).rejects.toThrow(ToolRefusedError);
   });
@@ -218,9 +200,7 @@ describe("Stage: GENERATE", () => {
   it("rejects oversized single file content (> 1MB)", async () => {
     const oversizedContent = "a".repeat(1_000_001);
     const oversizedGeneration = {
-      type: "full_program",
       programName: "token_locker",
-      description: "Lock tokens until timestamp",
       files: [
         {
           path: "programs/token_locker/src/lib.rs",
@@ -239,77 +219,28 @@ describe("Stage: GENERATE", () => {
         client,
         workspaceRoot: MOCK_WORKSPACE,
         plan: samplePlan,
-        fileExists: () => false,
       })
     ).rejects.toThrow(SchemaViolationError);
   });
 
-  it("rejects overwriting existing file when allowOverwrite is false", async () => {
-    const generation = {
-      type: "full_program",
-      programName: "token_locker",
-      description: "Lock tokens until timestamp",
-      files: [
-        {
-          path: "programs/token_locker/src/lib.rs",
-          content: "// safe code",
-        },
-      ],
-      needsHumanReview: false,
-    };
+  it.each(["Anchor.toml", "programs/token_locker/Cargo.toml", "programs/token_locker/build.rs", "package.json", ".cargo/config.toml", "programs/other/src/lib.rs"])(
+    "refuses %s, because SolanaPilot writes everything except the program's own Rust files",
+    async (file) => {
+      const answer = { programName: "token_locker", files: [{ path: file, content: "x" }], needsHumanReview: false };
+      const client = new MockLlmClient().enqueueResponse(JSON.stringify(answer));
+      await expect(generateStage({ client, workspaceRoot: MOCK_WORKSPACE, plan: samplePlan })).rejects.toThrow(ToolRefusedError);
+    }
+  );
 
-    const client = new MockLlmClient().enqueueResponse(JSON.stringify(generation));
-
-    // Simulate file existing in workspace
-    const existingFile = path.resolve(MOCK_WORKSPACE, "programs/token_locker/src/lib.rs");
-    const fileExistsFn = (p: string) => path.resolve(p) === existingFile;
-
-    await expect(
-      generateStage({
-        client,
-        workspaceRoot: MOCK_WORKSPACE,
-        plan: samplePlan,
-        fileExists: fileExistsFn,
-        allowOverwrite: false,
-      })
-    ).rejects.toThrow(/Refusing to overwrite existing file without confirmation/);
-  });
-
-  it("allows overwriting existing file when allowOverwrite is true", async () => {
-    const generation = {
-      type: "full_program",
-      programName: "token_locker",
-      description: "Lock tokens until timestamp",
-      files: [
-        {
-          path: "programs/token_locker/src/lib.rs",
-          content: "// overwrite confirmed",
-        },
-      ],
-      needsHumanReview: false,
-    };
-
-    const client = new MockLlmClient().enqueueResponse(JSON.stringify(generation));
-
-    const existingFile = path.resolve(MOCK_WORKSPACE, "programs/token_locker/src/lib.rs");
-    const fileExistsFn = (p: string) => path.resolve(p) === existingFile;
-
-    const output = await generateStage({
-      client,
-      workspaceRoot: MOCK_WORKSPACE,
-      plan: samplePlan,
-      fileExists: fileExistsFn,
-      allowOverwrite: true,
-    });
-
-    expect(output.files[0].content).toBe("// overwrite confirmed");
+  it("needs lib.rs for a new program", async () => {
+    const answer = { programName: "token_locker", files: [{ path: "programs/token_locker/src/state.rs", content: "x" }], needsHumanReview: false };
+    const client = new MockLlmClient().enqueueResponse(JSON.stringify(answer));
+    await expect(generateStage({ client, workspaceRoot: MOCK_WORKSPACE, plan: samplePlan })).rejects.toThrow(/lib\.rs/);
   });
 
   it("rejects when generated programName does not match plan programName", async () => {
     const mismatchedGeneration = {
-      type: "full_program",
       programName: "different_program",
-      description: "Mismatched program name",
       files: [
         {
           path: "programs/different_program/src/lib.rs",
@@ -326,7 +257,6 @@ describe("Stage: GENERATE", () => {
         client,
         workspaceRoot: MOCK_WORKSPACE,
         plan: samplePlan,
-        fileExists: () => false,
       })
     ).rejects.toThrow(/does not match plan programName/);
   });

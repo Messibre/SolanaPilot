@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { Github, Loader2, Plus, ShieldCheck, Trash2, User, Wallet } from "lucide-react";
 import { detectWallets, requestWalletSignature, shortAddress, WalletFlowError, type WalletOption } from "@/components/auth/wallet";
+import { linkStatement } from "@/lib/siws/format";
 
 export interface ProfileIdentity {
   id: string;
@@ -33,7 +34,7 @@ function describe(identity: ProfileIdentity): string {
 
 export function ProfileView({ initialIdentities, programs, linkError }: ProfileViewProps) {
   const router = useRouter();
-  const { update } = useSession();
+  const { data: session, update } = useSession();
   const [identities, setIdentities] = useState<ProfileIdentity[]>(initialIdentities);
   const [wallets, setWallets] = useState<WalletOption[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export function ProfileView({ initialIdentities, programs, linkError }: ProfileV
     setNotice(null);
     setBusy(`wallet:${w.key}`);
     try {
-      const signed = await requestWalletSignature(w.key);
+      const signed = await requestWalletSignature(w.key, linkStatement(session?.user?.id ?? ""));
       const res = await fetch("/api/account/link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -98,8 +99,12 @@ export function ProfileView({ initialIdentities, programs, linkError }: ProfileV
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: identity.provider, providerAccountId: identity.providerAccountId }),
       });
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; signedOut?: boolean };
       if (!res.ok) throw new Error(body.error ?? "Unlinking failed.");
+      if (body.signedOut) {
+        window.location.assign("/?signed_out=unlinked");
+        return;
+      }
       setNotice(`Unlinked ${describe(identity)}.`);
       await reload();
     } catch (err) {

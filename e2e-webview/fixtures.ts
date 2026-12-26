@@ -33,6 +33,37 @@ export const THEMES = {
       "--vscode-editorWidget-background": "#f8f8f8",
       "--vscode-widget-border": "#e5e5e5",
       "--vscode-descriptionForeground": "#3b3b3b",
+      "--vscode-input-background": "#ffffff",
+      "--vscode-input-foreground": "#3b3b3b",
+      "--vscode-input-border": "#cecece",
+      "--vscode-input-placeholderForeground": "#767676",
+      "--vscode-textLink-foreground": "#005fb8",
+      "--vscode-errorForeground": "#c72e0f",
+      "--vscode-editorWarning-foreground": "#855f00",
+      "--vscode-testing-iconPassed": "#1a7f37",
+      "--vscode-font-family": "-apple-system, 'Segoe UI', sans-serif",
+      "--vscode-font-size": "13px",
+      "--vscode-editor-font-family": "Consolas, 'Courier New', monospace",
+    },
+  },
+  highContrast: {
+    bodyClass: "vscode-high-contrast",
+    vars: {
+      "--vscode-editor-background": "#000000",
+      "--vscode-editor-foreground": "#ffffff",
+      "--vscode-editorWidget-background": "#0c141f",
+      "--vscode-widget-border": "#6fc3df",
+      "--vscode-contrastBorder": "#6fc3df",
+      "--vscode-focusBorder": "#f38518",
+      "--vscode-descriptionForeground": "#ffffff",
+      "--vscode-input-background": "#000000",
+      "--vscode-input-foreground": "#ffffff",
+      "--vscode-input-border": "#6fc3df",
+      "--vscode-input-placeholderForeground": "#b3b3b3",
+      "--vscode-textLink-foreground": "#21a6ff",
+      "--vscode-errorForeground": "#f48771",
+      "--vscode-button-background": "#000000",
+      "--vscode-button-foreground": "#ffffff",
       "--vscode-font-family": "-apple-system, 'Segoe UI', sans-serif",
       "--vscode-font-size": "13px",
       "--vscode-editor-font-family": "Consolas, 'Courier New', monospace",
@@ -131,7 +162,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     );
 
     await page.goto(`${origin}/index.html`);
-    await expect(page.locator("#chat-input")).toBeVisible();
+    await expect(page.locator("#input")).toBeVisible();
 
     const api: Webview = {
       page,

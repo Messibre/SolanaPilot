@@ -31,8 +31,9 @@ export function verifyLinkIntent(token: string | undefined, secret: string, nowM
   if (!token || !secret) return null;
   const [payload, mac] = token.split(".");
   if (!payload || !mac) return null;
-  const expected = sign(payload, secret);
-  const given = Buffer.from(mac, "base64url");
+  // Compared as text: decoding would ignore the spare bits of the last character.
+  const expected = Buffer.from(b64url(sign(payload, secret)));
+  const given = Buffer.from(mac);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { uid?: unknown; exp?: unknown };

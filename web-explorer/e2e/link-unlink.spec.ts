@@ -1,6 +1,9 @@
 import { test, expect, SEED } from "./fixtures";
 import { buildSigned, signInViaApi } from "./support/siws";
 import { APP_URL } from "./support/env";
+import { linkStatement } from "../lib/siws/format";
+
+const headers = { origin: APP_URL };
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -54,11 +57,13 @@ test.describe("account rules on the real DB (T-089, F-12)", () => {
 
     const results = await Promise.all(
       identities.map((i) =>
-        request.post("/api/account/unlink", { data: { provider: i.provider, providerAccountId: i.providerAccountId } }),
+        request.post("/api/account/unlink", { headers, data: { provider: i.provider, providerAccountId: i.providerAccountId } }),
       ),
     );
     const statuses = results.map((r) => r.status()).sort();
-    expect(statuses).toEqual([200, 409]);
+    // The second is refused as the last sign-in method, or, when the first one ended this very session, as signed out.
+    expect(statuses[0]).toBe(200);
+    expect([401, 409]).toContain(statuses[1]);
     expect(await db.identity.count({ where: { userId: user.id } })).toBe(1);
   });
 
@@ -71,8 +76,10 @@ test.describe("account rules on the real DB (T-089, F-12)", () => {
 
     // User A tries to link wallet B (with a valid signature by B).
     await signInViaApi(request, SEED.wallets.A.seedByte);
-    const s = await buildSigned(request, SEED.wallets.B.seedByte);
+    const me = await db.identity.findFirstOrThrow({ where: { providerAccountId: SEED.wallets.A.address } });
+    const s = await buildSigned(request, SEED.wallets.B.seedByte, { statement: linkStatement(me.userId) });
     const res = await request.post("/api/account/link", {
+      headers,
       data: { provider: "solana", message: s.message, signature: s.signature },
     });
     expect(res.status()).toBe(409);
@@ -81,5 +88,39 @@ test.describe("account rules on the real DB (T-089, F-12)", () => {
     const owner = await db.identity.findFirstOrThrow({ where: { providerAccountId: SEED.wallets.B.address } });
     const userA = await db.identity.findFirstOrThrow({ where: { providerAccountId: SEED.wallets.A.address } });
     expect(owner.userId).not.toBe(userA.userId);
+  });
+
+  test("a sign-in signature, or one for another account, does not link a wallet", async ({ request, db }) => {
+    await signInViaApi(request, SEED.wallets.A.seedByte);
+    for (const statement of [undefined, linkStatement("somebody-else")]) {
+      const s = await buildSigned(request, SEED.wallets.B.seedByte, statement ? { statement } : {});
+      const res = await request.post("/api/account/link", {
+        headers,
+        data: { provider: "solana", message: s.message, signature: s.signature },
+      });
+      expect(res.status()).toBe(400);
+    }
+    expect(await db.identity.count()).toBe(1);
+  });
+
+  test("other sites cannot change an account", async ({ request, db }) => {
+    await signInViaApi(request, SEED.wallets.A.seedByte);
+    for (const path of ["link", "link/github", "unlink"]) {
+      const res = await request.post(`/api/account/${path}`, { headers: { origin: "https://evil.example" }, data: {} });
+      expect(res.status()).toBe(403);
+    }
+    expect(await db.identity.count()).toBe(1);
+  });
+
+  test("unlinking a sign-in method ends the sessions that used it", async ({ request, db }) => {
+    await signInViaApi(request, SEED.wallets.A.seedByte);
+    const wallet = await db.identity.findFirstOrThrow();
+    await db.identity.create({ data: { provider: "github", providerAccountId: "gh_e2e_2", userId: wallet.userId } });
+    const res = await request.post("/api/account/unlink", {
+      headers,
+      data: { provider: "solana", providerAccountId: wallet.providerAccountId },
+    });
+    expect(await res.json()).toEqual({ success: true, signedOut: true });
+    expect((await request.get("/api/account/identities")).status()).toBe(401);
   });
 });

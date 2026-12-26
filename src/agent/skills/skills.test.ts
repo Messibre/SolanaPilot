@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BASE_SYSTEM_PROMPT } from "../../ai/prompts/base";
-import { ALL_SKILLS, SkillLoader } from "./index";
+import { ALL_SKILLS, SkillLoader } from "./loader";
 import type { Skill } from "./types";
 
 describe("Modular Skills Registry & Schema", () => {

@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
@@ -6,20 +6,17 @@ import { authConfig } from "./auth.config";
 import { cookies } from "next/headers";
 import { prismaAccountLinkDb, resolveGitHubSignIn } from "@/lib/accounts";
 import { LINK_INTENT_COOKIE, verifyLinkIntent } from "@/lib/accounts/link-intent";
-import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
-import { siwsExpectations } from "@/lib/env";
+import { SIGN_IN_STATEMENT } from "@/lib/siws/format";
+import { verifyBrowserSignature } from "@/lib/siws/browser";
+import { Prisma } from "@prisma/client";
 
 export interface AuthDatabase {
   findIdentity(
     provider: string,
     providerAccountId: string
   ): Promise<{ userId: string; provider: string; providerAccountId: string } | null>;
-  createUser(): Promise<{ id: string }>;
-  createIdentity(data: {
-    provider: string;
-    providerAccountId: string;
-    userId: string;
-  }): Promise<{ id: string; userId: string; provider: string; providerAccountId: string }>;
+  /** Creates both in one step, or returns null when the identity was created by someone else meanwhile. */
+  createUserWithIdentity(data: { provider: string; providerAccountId: string }): Promise<{ userId: string } | null>;
   getUserIdentities(userId: string): Promise<Array<{ provider: string }>>;
 }
 
@@ -42,31 +39,14 @@ export const prismaAuthDb: AuthDatabase = {
       : null;
   },
 
-  async createUser(): Promise<{ id: string }> {
-    const user = await db.user.create({
-      data: {},
-    });
-    return { id: user.id };
-  },
-
-  async createIdentity(data: {
-    provider: string;
-    providerAccountId: string;
-    userId: string;
-  }) {
-    const record = await db.identity.create({
-      data: {
-        provider: data.provider,
-        providerAccountId: data.providerAccountId,
-        userId: data.userId,
-      },
-    });
-    return {
-      id: record.id,
-      userId: record.userId,
-      provider: record.provider,
-      providerAccountId: record.providerAccountId,
-    };
+  async createUserWithIdentity(data) {
+    try {
+      const user = await db.user.create({ data: { identities: { create: data } } });
+      return { userId: user.id };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return null;
+      throw err;
+    }
   },
 
   async getUserIdentities(userId: string) {
@@ -94,17 +74,13 @@ export async function upsertUserAndIdentity(
     };
   }
 
-  const newUser = await database.createUser();
-  await database.createIdentity({
-    provider: params.provider,
-    providerAccountId: params.providerAccountId,
-    userId: newUser.id,
-  });
+  const created = await database.createUserWithIdentity(params);
+  if (created) return { userId: created.userId, isNew: true };
 
-  return {
-    userId: newUser.id,
-    isNew: true,
-  };
+  // Two first sign-ins at the same time: the other one won, so use its account.
+  const winner = await database.findIdentity(params.provider, params.providerAccountId);
+  if (!winner) throw new Error("The identity could not be created.");
+  return { userId: winner.userId, isNew: false };
 }
 
 /**
@@ -137,6 +113,39 @@ export function shapeAuthSession(params: {
   };
 }
 
+/**
+ * The user a link intent counts for. An intent only counts while the person who started it is still
+ * signed in, so it can never attach somebody else's GitHub account to theirs.
+ */
+async function linkingUser(): Promise<string | null> {
+  const jar = await cookies();
+  const intentUserId = verifyLinkIntent(jar.get(LINK_INTENT_COOKIE)?.value, process.env.AUTH_SECRET ?? "");
+  jar.delete(LINK_INTENT_COOKIE);
+  if (!intentUserId) return null;
+  const session: Session | null = await auth();
+  return session?.user?.id === intentUserId ? intentUserId : null;
+}
+
+/** The identity row a new session is based on. When it is unlinked, the session ends. */
+async function identityIdOf(provider: string, providerAccountId: string): Promise<string | null> {
+  const row = await db.identity.findUnique({
+    where: { provider_providerAccountId: { provider, providerAccountId } },
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
+async function sessionStillValid(userId: unknown, identityId: unknown): Promise<boolean> {
+  if (typeof userId !== "string" || typeof identityId !== "string") return false;
+  try {
+    return (await db.identity.count({ where: { id: identityId, userId } })) === 1;
+  } catch {
+    // Everything a session protects is in this same database, so nothing is reachable without it.
+    console.warn("[auth] could not check the session against the database");
+    return true;
+  }
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
@@ -156,19 +165,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        const message = String(credentials.message);
-        const signature = String(credentials.signature);
-
-        // Expected domain/URI come from the configured AUTH_URL, never from request headers (F-08).
-        const expected = siwsExpectations();
-
-        const verification = await verifySiwsMessage({
-          message,
-          signature,
-          expectedDomain: expected.domain,
-          expectedUri: expected.uri,
-          nonceStore: defaultNonceStore,
-        });
+        const verification = await verifyBrowserSignature(
+          String(credentials.message),
+          String(credentials.signature),
+          SIGN_IN_STATEMENT,
+        );
 
         if (!verification.ok) {
           return null;
@@ -204,10 +205,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       if (account.provider === "github") {
         // F-13: a signed link intent (set from Profile) attaches GitHub to the CURRENT user.
-        const jar = await cookies();
-        const intentUserId = verifyLinkIntent(jar.get(LINK_INTENT_COOKIE)?.value, process.env.AUTH_SECRET ?? "");
-        jar.delete(LINK_INTENT_COOKIE);
         try {
+          const intentUserId = await linkingUser();
           const resolved = await resolveGitHubSignIn(prismaAccountLinkDb, {
             providerAccountId: account.providerAccountId,
             intentUserId,
@@ -235,16 +234,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
     },
 
-    /**
-     * Provider names are loaded at sign-in and on an explicit session update only (F-21),
-     * not on every session read.
-     */
-    async jwt({ token, user, trigger }) {
-      if (user?.id) {
+    /** Runs whenever a session is read. Returning null ends the session. */
+    async jwt({ token, user, account, trigger }) {
+      if (user?.id && account) {
+        const accountId = account.provider === "solana" ? user.name : account.providerAccountId;
         token.sub = user.id;
         token.name = user.name ?? token.name;
+        token.identityId = accountId ? await identityIdOf(account.provider, accountId) : null;
+      } else if (!(await sessionStillValid(token.sub, token.identityId))) {
+        return null;
       }
 
+      // Provider names are loaded at sign-in and on an explicit session update only (F-21).
       if (token.sub && (user?.id || trigger === "update")) {
         try {
           token.providers = await getUserProviderNames(prismaAuthDb, token.sub);
@@ -255,6 +256,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
 
       return token;
+    },
+  },
+  events: {
+    async signOut() {
+      (await cookies()).delete(LINK_INTENT_COOKIE);
     },
   },
 });

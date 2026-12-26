@@ -1,9 +1,9 @@
 {
   "name": "solanapilot",
   "displayName": "SolanaPilot",
-  "description": "AI-powered Solana smart contract generator with devnet deployment and React frontend scaffolding.",
+  "description": "Describe a Solana program in plain words. SolanaPilot writes, builds and tests it, and deploys it to devnet. You approve every step.",
   "version": "1.0.0",
-  "publisher": "@Messibre",
+  "publisher": "messibre",
   "license": "MIT",
   "keywords": [
     "solana",
@@ -39,9 +39,32 @@
     "commands": [
       {
         "command": "solanaPilot.openChat",
-        "title": "Open Chat",
+        "title": "Open Panel",
         "category": "SolanaPilot",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "solanaPilot.generateProgram",
+        "title": "Build a Program",
+        "category": "SolanaPilot",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "solanaPilot.deployToDevnet",
+        "title": "Deploy Program",
+        "category": "SolanaPilot",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "solanaPilot.generateFrontend",
+        "title": "Create Web App",
+        "category": "SolanaPilot",
+        "icon": "$(browser)"
+      },
+      {
+        "command": "solanaPilot.selectProviderAndModel",
+        "title": "Choose AI Provider and Model",
+        "category": "SolanaPilot"
       },
       {
         "command": "solanaPilot.setApiKey",
@@ -49,13 +72,18 @@
         "category": "SolanaPilot"
       },
       {
-        "command": "solanaPilot.selectProviderAndModel",
-        "title": "Select Provider and Model",
+        "command": "solanaPilot.removeApiKey",
+        "title": "Remove API Key",
         "category": "SolanaPilot"
       },
       {
         "command": "solanaPilot.testConnection",
         "title": "Test Connection",
+        "category": "SolanaPilot"
+      },
+      {
+        "command": "solanaPilot.checkTools",
+        "title": "Check Tools",
         "category": "SolanaPilot"
       },
       {
@@ -66,56 +94,9 @@
       },
       {
         "command": "solanaPilot.exportReceipt",
-        "title": "Export Run Receipt",
+        "title": "Save Report of the Last Run",
         "category": "SolanaPilot",
         "icon": "$(export)"
-      },
-      {
-        "command": "solanaPilot.generateProgram",
-        "title": "Generate Smart Contract",
-        "category": "SolanaPilot",
-        "icon": "$(sparkle)"
-      },
-      {
-        "command": "solanaPilot.deployToDevnet",
-        "title": "Deploy to Devnet",
-        "category": "SolanaPilot",
-        "icon": "$(rocket)"
-      },
-      {
-        "command": "solanaPilot.generateFrontend",
-        "title": "Generate React Frontend",
-        "category": "SolanaPilot",
-        "icon": "$(browser)"
-      },
-      {
-        "command": "solanaCopilot.openChat",
-        "title": "Open Chat (Legacy)",
-        "category": "SolanaPilot",
-        "icon": "$(comment-discussion)"
-      },
-      {
-        "command": "solanaCopilot.setApiKey",
-        "title": "Set Gemini API Key (Legacy)",
-        "category": "SolanaPilot"
-      },
-      {
-        "command": "solanaCopilot.generateProgram",
-        "title": "Generate Smart Contract (Legacy)",
-        "category": "SolanaPilot",
-        "icon": "$(sparkle)"
-      },
-      {
-        "command": "solanaCopilot.deployToDevnet",
-        "title": "Deploy to Devnet (Legacy)",
-        "category": "SolanaPilot",
-        "icon": "$(rocket)"
-      },
-      {
-        "command": "solanaCopilot.generateFrontend",
-        "title": "Generate React Frontend (Legacy)",
-        "category": "SolanaPilot",
-        "icon": "$(browser)"
       }
     ],
     "keybindings": [
@@ -135,73 +116,134 @@
       "properties": {
         "solanaPilot.provider": {
           "type": "string",
+          "default": "gemini",
+          "scope": "application",
+          "markdownDescription": "The AI that writes your programs. `mock` is the demo: no AI, always the same counter.",
           "enum": [
             "gemini",
             "anthropic",
-            "openaiCompatible",
+            "openai",
+            "openrouter",
             "ollama",
+            "custom",
             "mock"
-          ],
-          "default": "gemini",
-          "description": "Active AI provider for SolanaPilot"
+          ]
         },
         "solanaPilot.model": {
           "type": "string",
-          "default": "gemini-2.0-flash",
-          "description": "Model identifier for the active AI provider"
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Model name. Leave it empty to use the default model of the provider."
         },
         "solanaPilot.fallbackOrder": {
           "type": "array",
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Other providers to try when yours fails, in this order. **This sends your request and code to them too.** Empty means never. Each one needs its own saved key.",
           "items": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "gemini",
+              "anthropic",
+              "openai",
+              "openrouter",
+              "ollama",
+              "custom"
+            ]
           },
-          "default": [
-            "gemini",
-            "anthropic",
-            "openaiCompatible",
-            "ollama"
-          ],
-          "description": "Ordered fallback list of providers on retryable failure"
+          "uniqueItems": true
         },
         "solanaPilot.timeouts.requestMs": {
-          "type": "number",
-          "default": 30000,
-          "description": "Request timeout in milliseconds"
+          "type": "integer",
+          "default": 300000,
+          "scope": "application",
+          "markdownDescription": "Longest wait for one answer from an online AI, in milliseconds.",
+          "minimum": 1000,
+          "maximum": 300000
         },
         "solanaPilot.timeouts.ollamaMs": {
-          "type": "number",
-          "default": 120000,
-          "description": "Timeout for local Ollama inference in milliseconds"
+          "type": "integer",
+          "default": 900000,
+          "scope": "application",
+          "markdownDescription": "Longest wait for one answer from Ollama, in milliseconds.",
+          "minimum": 1000,
+          "maximum": 3600000
         },
-        "solanaPilot.retries.maxAttempts": {
-          "type": "number",
+        "solanaPilot.retries.maxRetries": {
+          "type": "integer",
           "default": 2,
-          "description": "Maximum retry attempts with exponential backoff"
+          "scope": "application",
+          "markdownDescription": "How often a failed request is sent again to the same AI.",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "solanaPilot.budgets.maxSteps": {
+          "type": "integer",
+          "default": 25,
+          "scope": "application",
+          "markdownDescription": "Most AI requests in one run.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "solanaPilot.budgets.maxTokens": {
+          "type": "integer",
+          "default": 500000,
+          "scope": "application",
+          "markdownDescription": "Most AI tokens in one run. This limits what a run can cost.",
+          "minimum": 1000,
+          "maximum": 10000000
         },
         "solanaPilot.ollama.baseUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434",
-          "description": "Base URL for local Ollama service"
+          "scope": "application",
+          "markdownDescription": "Address of Ollama on this computer."
         },
         "solanaPilot.customEndpoint.baseUrl": {
           "type": "string",
           "default": "",
-          "description": "Base URL for custom OpenAI-compatible endpoint"
+          "scope": "application",
+          "markdownDescription": "Address of your own server that speaks the OpenAI chat format, for example `https://ai.example.com/v1`."
         },
         "solanaPilot.customEndpoint.isLocal": {
           "type": "boolean",
           "default": false,
-          "description": "Allow loopback addresses for custom OpenAI-compatible endpoint"
-        },
-        "solanaPilot.autoContextRefresh": {
-          "type": "boolean",
-          "default": true,
-          "description": "Automatically refresh workspace context on each message"
+          "scope": "application",
+          "markdownDescription": "Allow a custom server on this computer (`localhost`)."
         },
         "solanaPilot.maxHistoryMessages": {
-          "type": "number",
+          "type": "integer",
           "default": 10,
-          "description": "Number of conversation turns to keep in context"
+          "scope": "application",
+          "markdownDescription": "How many earlier messages the AI sees.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "solanaPilot.deploy.cluster": {
+          "type": "string",
+          "default": "devnet",
+          "scope": "application",
+          "markdownDescription": "Where programs are deployed. Mainnet is not possible.",
+          "enum": [
+            "devnet",
+            "localnet"
+          ],
+          "enumDescriptions": [
+            "Solana's public test network",
+            "A validator on this computer"
+          ]
+        },
+        "solanaPilot.deploy.rpcUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "RPC address. Leave it empty for the default. SolanaPilot checks that it really is the chosen network."
+        },
+        "solanaPilot.deploy.walletPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Path of the wallet file that pays for deploys. Leave it empty to use the wallet of your Solana CLI."
         }
       }
     }
@@ -217,31 +259,46 @@
     "lint": "eslint src --ext ts",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "check:secrets": "node -e \"import('./scripts/check-secrets.mjs').then(m => { const f = m.runSecretScan().filter(x => !x.file.includes('.test.')); if (f.length) { f.forEach(x => console.error('  ' + x.file + ':' + x.line + ' [' + x.rule + ']')); process.exit(1); } else { console.log('Secret check: OK (no secrets detected)'); } })\"",
+    "check:secrets": "node scripts/check-secrets.mjs",
     "check:adrs": "node scripts/check-adrs.mjs",
     "verify": "npm run typecheck && npm run lint && npm run check:boundaries && npm run check:secrets && npm run check:adrs && npm run check:idl-sync && npm run test",
     "check:idl-sync": "node scripts/check-idl-sync.mjs",
     "e2e:webview": "playwright test -c e2e-webview/playwright.config.ts",
-    "test:host": "npm run esbuild-base && esbuild src/test-host/run.ts src/test-host/suite.ts --bundle --outdir=out/test-host --external:vscode --external:@vscode/test-electron --format=cjs --platform=node --target=node18 && node out/test-host/run.js"
+    "test:host": "npm run esbuild-base && esbuild src/test-host/run.ts src/test-host/suite.ts --bundle --outdir=out/test-host --external:vscode --external:@vscode/test-electron --format=cjs --platform=node --target=node18 && node out/test-host/run.js",
+    "package": "vsce package"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "~1.63.0",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.84.0",
-    "@typescript-eslint/eslint-plugin": "^6.9.0",
-    "@typescript-eslint/parser": "^6.9.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vscode/test-electron": "^2.5.2",
-    "esbuild": "^0.19.5",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
     "eslint": "^8.51.0",
     "prettier": "^3.9.10",
     "typescript": "^5.2.2",
-    "vitest": "^2.1.9"
+    "vitest": "^5.1.2"
   },
   "icon": "assets/icon.png",
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
     "@google/genai": "^2.32.0",
     "@solana/web3.js": "^1.95.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "SolanaPilot builds and tests code from this folder, which runs it on your computer."
+    },
+    "virtualWorkspaces": false
+  },
+  "overrides": {
+    "@axe-core/playwright": {
+      "playwright-core": "1.63.0"
+    }
   }
 }

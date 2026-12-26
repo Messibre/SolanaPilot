@@ -25,14 +25,18 @@ class FakeAuthDb implements AuthDatabase {
     return found ? { ...found } : null;
   }
 
-  async createUser(): Promise<{ id: string }> {
-    const user = {
-      id: `usr_${this.idCounter++}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+  /** Set to act as another request that creates the same identity first. */
+  raceWith: string | null = null;
+
+  async createUserWithIdentity(data: { provider: string; providerAccountId: string }) {
+    if (this.raceWith) {
+      await this.createIdentity({ ...data, userId: this.raceWith });
+      return null;
+    }
+    const user = { id: `usr_${this.idCounter++}`, createdAt: new Date(), updatedAt: new Date() };
     this.users.push(user);
-    return { id: user.id };
+    await this.createIdentity({ ...data, userId: user.id });
+    return { userId: user.id };
   }
 
   async createIdentity(data: {
@@ -95,6 +99,13 @@ describe("Auth.js GitHub sign-in logic (T-064)", () => {
     expect(second.userId).toBe(first.userId);
     expect(fakeDb.users).toHaveLength(1);
     expect(fakeDb.identities).toHaveLength(1);
+  });
+
+  it("two first sign-ins at the same time end in one account, without a leftover user", async () => {
+    fakeDb.raceWith = "usr_winner";
+    const result = await upsertUserAndIdentity(fakeDb, { provider: "github", providerAccountId: "gh-1" });
+    expect(result).toEqual({ userId: "usr_winner", isNew: false });
+    expect(fakeDb.users).toHaveLength(0);
   });
 
   it("returns all linked provider names for a user", async () => {

@@ -1,136 +1,41 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { z } from "zod";
-import {
-  createApiHandler,
-  InMemoryRateLimiter,
-  clientIp,
-  type RateLimiter,
-} from "./index";
+import { describe, it, expect, vi } from "vitest";
+import { InMemoryRateLimiter, clientIp, enforceRateLimit, isSameOrigin, readJson } from "./index";
 
-describe("HTTP Security Layer & apiHandler (T-067)", () => {
-  const testSchema = z.object({
-    name: z.string().min(2),
-    count: z.number().int().positive(),
+describe("requests that change something", () => {
+  it("answers 429 with Retry-After over the limit", async () => {
+    const limiter = new InMemoryRateLimiter({ windowMs: 60_000, max: 1 });
+    const request = new Request("http://localhost/api/x");
+    expect(await enforceRateLimit(request, limiter)).toBeNull();
+    const limited = await enforceRateLimit(request, limiter);
+    expect(limited?.status).toBe(429);
+    expect(Number(limited?.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(((await limited?.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
   });
 
-  let rateLimiter: RateLimiter;
-
-  beforeEach(() => {
-    rateLimiter = new InMemoryRateLimiter({
-      windowMs: 60 * 1000,
-      max: 3,
-    });
+  it("only accepts account changes from this site", () => {
+    const from = (origin?: string) => new Request("http://localhost:3000/x", { method: "POST", headers: origin ? { origin } : {} });
+    expect(isSameOrigin(from("http://localhost:3000"))).toBe(true);
+    expect(isSameOrigin(from("https://evil.example"))).toBe(false);
+    expect(isSameOrigin(from("null"))).toBe(false);
+    expect(isSameOrigin(from())).toBe(false);
   });
 
-  function createMockRequest(options: {
-    method?: string;
-    body?: string;
-    headers?: Record<string, string>;
-  }) {
-    const headers = new Headers(options.headers ?? {});
-    if (options.body && !headers.has("content-type")) {
-      headers.set("content-type", "application/json");
-    }
+  it("reads small JSON bodies and stops reading large ones", async () => {
+    const body = (text: string) => new Request("http://localhost/x", { method: "POST", body: text });
+    expect(await readJson(body('{"a":1}'))).toEqual({ a: 1 });
+    expect(await readJson(body("{"))).toBeNull();
+    expect(await readJson(new Request("http://localhost/x", { method: "POST" }))).toBeNull();
 
-    return new Request("http://localhost:3000/api/test", {
-      method: options.method ?? "POST",
-      headers,
-      body: options.body,
+    let sent = 0;
+    const endless = new ReadableStream({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(new Uint8Array(4096).fill(65));
+      },
     });
-  }
-
-  it("1. unauthenticated → 401: rejects request when authentication is required but missing", async () => {
-    const handler = createApiHandler({
-      schema: testSchema,
-      requireAuth: true,
-      getAuthSession: async () => null,
-      execute: async () => ({ status: 200, data: { success: true } }),
-    });
-
-    const req = createMockRequest({
-      body: JSON.stringify({ name: "valid", count: 1 }),
-    });
-
-    const res = await handler(req);
-    expect(res.status).toBe(401);
-    const body = await res.json();
-    expect(body.error).toMatch(/unauthorized|authentication required/i);
-  });
-
-  it("2. malformed body → 400 (never 200): rejects invalid JSON or schema mismatches", async () => {
-    const handler = createApiHandler({
-      schema: testSchema,
-      execute: async () => ({ status: 200, data: { success: true } }),
-    });
-
-    // 2a. Invalid JSON syntax
-    const malformedJsonReq = createMockRequest({
-      body: "{ not valid json: 123",
-    });
-    const malformedRes = await handler(malformedJsonReq);
-    expect(malformedRes.status).toBe(400);
-    const malformedBody = await malformedRes.json();
-    expect(malformedBody.error).toMatch(/invalid.*json/i);
-
-    // 2b. Schema validation failure (bad types / missing fields)
-    const badSchemaReq = createMockRequest({
-      body: JSON.stringify({ name: "a", count: -5 }),
-    });
-    const schemaRes = await handler(badSchemaReq);
-    expect(schemaRes.status).toBe(400);
-    const schemaBody = await schemaRes.json();
-    expect(schemaBody.error).toMatch(/validation failed/i);
-  });
-
-  it("3. oversized body → 413: rejects request exceeding max body size", async () => {
-    const handler = createApiHandler({
-      schema: z.object({ payload: z.string() }),
-      maxBodySizeBytes: 1024, // 1 KB max
-      execute: async () => ({ status: 200, data: { success: true } }),
-    });
-
-    const largeString = "x".repeat(2048); // 2 KB
-    const oversizedReq = createMockRequest({
-      body: JSON.stringify({ payload: largeString }),
-    });
-
-    const res = await handler(oversizedReq);
-    expect(res.status).toBe(413);
-    const body = await res.json();
-    expect(body.error).toMatch(/payload too large|oversized/i);
-  });
-
-  it("4. rate limit → 429: rejects requests exceeding rate limit threshold", async () => {
-    const handler = createApiHandler({
-      schema: testSchema,
-      rateLimiter,
-      execute: async () => ({ status: 200, data: { success: true } }),
-    });
-
-    const validPayload = JSON.stringify({ name: "valid", count: 1 });
-    const ip = "192.168.1.100";
-
-    // First 3 requests succeed (limit = 3)
-    for (let i = 0; i < 3; i++) {
-      const req = createMockRequest({
-        body: validPayload,
-        headers: { "x-forwarded-for": ip },
-      });
-      const res = await handler(req);
-      expect(res.status).toBe(200);
-    }
-
-    // 4th request exceeds limit → 429
-    const limitedReq = createMockRequest({
-      body: validPayload,
-      headers: { "x-forwarded-for": ip },
-    });
-    const limitedRes = await handler(limitedReq);
-    expect(limitedRes.status).toBe(429);
-    expect(limitedRes.headers.get("retry-after")).toBeDefined();
-    const body = await limitedRes.json();
-    expect(body.error.code).toBe("rate_limited");
-    expect(body.error.message).toMatch(/too many requests/i);
+    const init = { method: "POST", body: endless, duplex: "half" } as RequestInit;
+    expect(await readJson(new Request("http://localhost/x", init))).toBeNull();
+    expect(sent).toBeLessThan(10);
   });
 });
 
@@ -139,9 +44,30 @@ describe("rate limiter hardening (T-087, F-09)", () => {
 
   it("ignores x-forwarded-for unless TRUST_PROXY=1 (spoofable header)", () => {
     expect(clientIp(req({ "x-forwarded-for": "1.2.3.4" }), {})).toBe("direct");
-    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" }), { TRUST_PROXY: "1" })).toBe("1.2.3.4");
+    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4" }), { TRUST_PROXY: "1" })).toBe("1.2.3.4");
+    expect(clientIp(req({ "x-forwarded-for": "1.2.3.4" }), { VERCEL: "1" })).toBe("1.2.3.4");
     expect(clientIp(req({ "x-real-ip": "5.6.7.8" }), { TRUST_PROXY: "1" })).toBe("5.6.7.8");
     expect(clientIp(req({}), { TRUST_PROXY: "1" })).toBe("direct");
+  });
+
+  it("a visitor cannot choose their own key: the entry written by the proxy counts", () => {
+    const spoofed = req({ "x-forwarded-for": "made-up, 203.0.113.5" });
+    expect(clientIp(spoofed, { TRUST_PROXY: "1" })).toBe("203.0.113.5");
+  });
+
+  it("counts an IPv6 network of one customer as one client", () => {
+    const ip = (value: string) => clientIp(req({ "x-forwarded-for": value }), { TRUST_PROXY: "1" });
+    expect(ip("2001:db8:1:2:aaaa::1")).toBe(ip("2001:db8:1:2:bbbb:1:2:3"));
+    expect(ip("2001:db8::1")).toBe(ip("2001:db8:0:0:5::"));
+    expect(ip("2001:db8:1:2::1")).not.toBe(ip("2001:db8:1:3::1"));
+  });
+
+  it("says once in the log that all visitors share one limit", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (let i = 0; i < 3; i++) clientIp(req({ "x-forwarded-for": "1.2.3.4" }), { NODE_ENV: "production" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain("TRUST_PROXY");
+    warn.mockRestore();
   });
 
   it("caps tracked keys and evicts the least recently seen", async () => {

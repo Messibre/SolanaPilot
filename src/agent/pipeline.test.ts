@@ -38,6 +38,7 @@ function getExpectedLegalTransitions(from: PipelineStage, fixCount = 0): Set<Pip
       break;
     case "BUILD":
       result.add("TEST");
+      result.add("REVIEW");
       if (fixCount < 3) {
         result.add("FIX");
       }
@@ -57,6 +58,7 @@ function getExpectedLegalTransitions(from: PipelineStage, fixCount = 0): Set<Pip
       break;
     case "DEPLOY":
       result.add("REGISTER");
+      result.add("DONE");
       break;
     case "REGISTER":
       result.add("DONE");

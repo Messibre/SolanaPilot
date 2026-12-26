@@ -90,14 +90,14 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 | Variable | Secret? | Required | What to put | How to get it |
 |---|---|---|---|---|
 | `DATABASE_URL` | yes | yes | `postgresql://user:password@host:5432/dbname?sslmode=require` | from Neon / your Postgres provider |
-| `AUTH_SECRET` | yes | yes | a long random string | run `npx auth secret` or `openssl rand -base64 32` |
+| `AUTH_SECRET` | yes | yes | a long random string, at least 32 characters (the production server does not start with a short or example value) | run `npx auth secret` or `openssl rand -base64 32` |
 | `AUTH_GITHUB_ID` | no | yes | GitHub OAuth Client ID | Section 3 |
 | `AUTH_GITHUB_SECRET` | yes | yes | GitHub OAuth Client secret | Section 3 |
 | `AUTH_URL` | no | **yes in production** | `https://your-domain.com` | your deployed URL. Wallet sign-in messages must name this host; it is never taken from request headers |
-| `TRUST_PROXY` | no | no (`0`) | `1` behind Vercel or another proxy that sets `x-forwarded-for` | with `0` every client shares one rate-limit bucket. Limits are in-memory **per server instance** (swap point: `RateLimiter` in `lib/http`) |
+| `TRUST_PROXY` | no | no (`0`) | `1` behind Vercel or another proxy that sets `x-forwarded-for` | with `0` every client shares one rate-limit bucket, and the server warns when it sees proxied requests. On Vercel it is on by itself. Do not set `1` without a proxy: visitors could then choose the address they are counted under. Limits are in-memory **per server instance** (swap point: `RateLimiter` in `lib/http`) |
 | `SOLANA_RPC_URL` | maybe (if your RPC URL has a key) | no | default is `https://api.devnet.solana.com` | a Helius/QuickNode URL if you want faster reads |
 | `REGISTRY_CACHE_TTL_MS` | no | no | registry cache in ms (default `30000`) | lower it if you want fresher data; the browser never calls the RPC, only the server does |
-| `NEXT_PUBLIC_SITE_URL` | **public** | no | `https://your-domain.com` | used for og:url / metadataBase; leave empty locally (no absolute URL is claimed) |
+| `NEXT_PUBLIC_SITE_URL` | **public** | yes in production | `https://your-domain.com` | used for og:url / metadataBase; leave empty locally (no absolute URL is claimed) |
 | `NEXT_PUBLIC_ENABLE_ANALYTICS` | **public** | no | `1` to load Vercel Analytics outside Vercel | on Vercel it loads automatically (`VERCEL=1`) |
 | `DATABASE_URL_TEST` | yes | E2E only | a **separate, empty** Postgres the tests may wipe | Section 8B; never the same as `DATABASE_URL` |
 
@@ -107,7 +107,7 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 cd web-explorer && npm run db:deploy
 ```
 
-Do it once for your real database and once for any other database you point the app at (the E2E suite does this for the test database itself). `npm run db:status` shows which migrations are applied. Without it the app starts but `/api/ready` answers 503 "Database tables are missing".
+Do it once for your real database and once for any other database you point the app at (the E2E suite does this for the test database itself). `npm run db:status` shows which migrations are applied. Without it the app starts but `/api/ready` answers 503 `not_ready`, and the server log says why.
 
 Starter file:
 

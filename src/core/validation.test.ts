@@ -149,7 +149,7 @@ describe("validation - providerIdSchema", () => {
     expect(providerIdSchema.safeParse("mock").success).toBe(true);
     expect(validateProviderId("mock")).toBe("mock");
     expect(validateProviderId("gemini")).toBe("gemini");
-    expect(validateProviderId("openaiCompatible")).toBe("openaiCompatible");
+    expect(validateProviderId("openrouter")).toBe("openrouter");
     expect(validateProviderId("anthropic")).toBe("anthropic");
     expect(validateProviderId("ollama")).toBe("ollama");
   });

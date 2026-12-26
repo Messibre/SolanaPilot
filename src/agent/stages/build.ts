@@ -1,10 +1,12 @@
 /**
- * BUILD Stage: Runs Anchor/Cargo build check and parses compiler errors into structured format.
- * Strictly adheres to Agent.md §6, §8, and §10.
+ * BUILD: runs anchor build and turns the compiler output into a list of errors.
  * Boundary constraint: Zero vscode imports allowed.
  */
 
-import { defaultProcessRunner } from "../tools/runCheck";
+import type { ProcessRunner } from "../../exec/types";
+
+/** The first build downloads and compiles every dependency, which takes many minutes on a laptop. */
+const BUILD_TIMEOUT_MS = 30 * 60_000;
 
 export interface ParsedCompilerError {
   code?: string;
@@ -18,7 +20,10 @@ export interface ParsedCompilerError {
 
 export interface BuildStageInput {
   workspaceRoot: string;
-  runCheck?: (cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  programName: string;
+  runner: ProcessRunner;
+  signal?: AbortSignal;
+  onOutput?: (chunk: string) => void;
 }
 
 export interface BuildStageResult {
@@ -127,15 +132,14 @@ export function computeErrorSignature(errors: ParsedCompilerError[], fallbackTex
   return `${code}${cleaned}`;
 }
 
-/**
- * Executes the BUILD stage.
- */
+/** Runs `anchor build` for one program: the real build that produces the file that gets deployed. */
 export async function buildStage(input: BuildStageInput): Promise<BuildStageResult> {
-  const runner = input.runCheck ?? (async (cwd: string) => {
-    return defaultProcessRunner.execFile("anchor", ["build"], { cwd });
+  const res = await input.runner("anchor", ["build", "-p", input.programName], {
+    cwd: input.workspaceRoot,
+    timeoutMs: BUILD_TIMEOUT_MS,
+    signal: input.signal,
+    onOutput: input.onOutput,
   });
-
-  const res = await runner(input.workspaceRoot);
   const combinedOutput = `${res.stdout}\n${res.stderr}`.trim();
 
   if (res.exitCode === 0) {

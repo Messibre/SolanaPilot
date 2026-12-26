@@ -1,5 +1,5 @@
 /**
- * Pure prerequisite checking and first-run decision logic.
+ * Reads version numbers from tool output and checks the Anchor version.
  * Zero VS Code dependencies per Agent.md §6.
  */
 
@@ -21,37 +21,6 @@ export interface AnchorVersionCheck {
   supported: boolean;
   version?: string;
   warning?: string;
-}
-
-export interface ToolStatus {
-  solanaInstalled: boolean;
-  solanaVersion?: string;
-  anchorInstalled: boolean;
-  anchorVersion?: string;
-  anchorSupported: boolean;
-  anchorWarning?: string;
-}
-
-export interface ToolNotice {
-  severity: "info" | "warning" | "error";
-  tool: "solana" | "anchor";
-  message: string;
-}
-
-export interface FirstRunInputs {
-  hasRunBefore: boolean;
-  provider: string;
-  hasApiKey: boolean;
-}
-
-export interface FirstRunRecommendation {
-  shouldPrompt: boolean;
-  recommendOllama: boolean;
-  message: string;
-}
-
-export interface PrereqSessionState {
-  toolNoticesShown: boolean;
 }
 
 /**
@@ -123,85 +92,3 @@ export function checkAnchorVersion(rawOutput: string): AnchorVersionCheck {
 }
 
 const ANCHOR_REQUIREMENT = `SolanaPilot requires Anchor >= ${ANCHOR_MIN_MAJOR}.0 (recommended ${ANCHOR_VERSION}).`;
-
-/**
- * Evaluates tool statuses and generates human-readable missing or outdated tool notices.
- */
-export function evaluateToolNotices(status: ToolStatus): ToolNotice[] {
-  const notices: ToolNotice[] = [];
-
-  if (!status.solanaInstalled) {
-    notices.push({
-      severity: "warning",
-      tool: "solana",
-      message: "Solana CLI is not installed or not in PATH.",
-    });
-  }
-
-  if (!status.anchorInstalled) {
-    notices.push({
-      severity: "warning",
-      tool: "anchor",
-      message: "Anchor CLI is not installed or not in PATH.",
-    });
-  } else if (!status.anchorSupported) {
-    notices.push({
-      severity: "warning",
-      tool: "anchor",
-      message: status.anchorWarning ?? `Anchor version is unsupported. ${ANCHOR_REQUIREMENT}`,
-    });
-  }
-
-  return notices;
-}
-
-/**
- * Evaluates whether to present the first-run configuration flow.
- * If user has no API key configured for a cloud provider, offers Ollama (local offline).
- */
-export function evaluateFirstRun(inputs: FirstRunInputs): FirstRunRecommendation {
-  if (inputs.hasRunBefore) {
-    return {
-      shouldPrompt: false,
-      recommendOllama: false,
-      message: "",
-    };
-  }
-
-  if (inputs.provider !== "ollama" && !inputs.hasApiKey) {
-    return {
-      shouldPrompt: true,
-      recommendOllama: true,
-      message: `No API key configured for provider "${inputs.provider}". You can use local Ollama (free, private) or configure your API key now.`,
-    };
-  }
-
-  return {
-    shouldPrompt: false,
-    recommendOllama: false,
-    message: "",
-  };
-}
-
-/**
- * Factory for in-memory session prerequisite state.
- */
-export function createPrereqSessionState(): PrereqSessionState {
-  return {
-    toolNoticesShown: false,
-  };
-}
-
-/**
- * Checks if missing tool notices should be shown in the current session.
- */
-export function shouldShowToolNotices(session: PrereqSessionState): boolean {
-  return !session.toolNoticesShown;
-}
-
-/**
- * Marks tool notices as shown for this session.
- */
-export function markToolNoticesShown(session: PrereqSessionState): void {
-  session.toolNoticesShown = true;
-}

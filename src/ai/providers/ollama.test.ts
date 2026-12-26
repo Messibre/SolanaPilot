@@ -48,9 +48,9 @@ describe("ai/providers/ollama - OllamaClient", () => {
 
     const body = JSON.parse(String(capturedOptions?.body));
     expect(body.model).toBe("codellama:latest");
-    expect(body.stream).toBe(false);
+    expect(body.stream).toBe(true);
     expect(body.format).toBe("json");
-    expect(body.options).toEqual({ temperature: 0.2 });
+    expect(body.options).toEqual({ num_ctx: 32768, temperature: 0.2 });
     expect(body.messages).toEqual([
       { role: "system", content: "You are a code assistant." },
       { role: "user", content: "Generate Anchor template" },
@@ -64,33 +64,23 @@ describe("ai/providers/ollama - OllamaClient", () => {
       completionTokens: 50,
       totalTokens: 74,
     });
-    expect(result.metadata?.isJson).toBe(true);
-    expect(result.warnings).toBeUndefined();
   });
 
-  it("warns in result metadata when model output is not valid JSON", async () => {
-    const mockFetch = vi.fn(async () => {
-      return new Response(
-        JSON.stringify({
-          model: "codellama",
-          message: { role: "assistant", content: "Here is the code: ```rust fn test() {}```" },
-          done: true,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    }) as unknown as typeof fetch;
+  it("joins the parts of a streamed answer", async () => {
+    const lines = [
+      { message: { content: "Hello " } },
+      { message: { content: "world" }, done: true, done_reason: "stop", prompt_eval_count: 1, eval_count: 2 },
+    ];
+    const mockFetch = (async () => new Response(lines.map((l) => JSON.stringify(l)).join("\n"))) as unknown as typeof fetch;
+    const result = await new OllamaClient({ fetchFn: mockFetch }).generate({ messages: [{ role: "user", content: "hi" }] });
+    expect(result.text).toBe("Hello world");
+    expect(result.usage?.totalTokens).toBe(3);
+  });
 
-    const client = new OllamaClient({
-      fetchFn: mockFetch,
-    });
-
-    const result = await client.generate({
-      messages: [{ role: "user", content: "Give me JSON" }],
-      jsonMode: true,
-    });
-
-    expect(result.metadata?.isJson).toBe(false);
-    expect(result.warnings).toContain("Model output is not valid JSON despite jsonMode requested");
+  it("reports an answer that was cut off instead of passing on half a program", async () => {
+    const mockFetch = (async () =>
+      new Response(JSON.stringify({ message: { content: "pub fn" }, done: true, done_reason: "length" }))) as unknown as typeof fetch;
+    await expect(new OllamaClient({ fetchFn: mockFetch }).generate({ messages: [{ role: "user", content: "hi" }] })).rejects.toThrow(/cut/i);
   });
 
   it("throws ParseFailureError when response content is empty", async () => {
@@ -177,7 +167,7 @@ describe("ai/providers/ollama - OllamaClient", () => {
       expect.fail("Expected healthCheck to throw ConfigError");
     } catch (err: unknown) {
       expect(err).toBeInstanceOf(ConfigError);
-      expect((err as ConfigError).userMessage).toContain("Ollama service is not running");
+      expect((err as ConfigError).userMessage).toContain("Ollama is not running");
     }
   });
 
@@ -205,7 +195,7 @@ describe("ai/providers/ollama - OllamaClient", () => {
       expect.fail("Expected generate to throw ConfigError");
     } catch (err: unknown) {
       expect(err).toBeInstanceOf(ConfigError);
-      expect((err as ConfigError).userMessage).toContain("refused non-loopback URL");
+      expect((err as ConfigError).userMessage).toContain("is not on this computer");
     }
   });
 

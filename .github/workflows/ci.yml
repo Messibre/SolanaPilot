@@ -1,0 +1,103 @@
+name: Extension and web explorer
+
+# Checks on every push and pull request. No job here has access to a secret.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify
+      - name: Package the extension
+        run: npm run package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: solanapilot-vsix
+          path: "*.vsix"
+          if-no-files-found: error
+          retention-days: 14
+      - name: Extension in a real VS Code (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:host
+      - name: Extension in a real VS Code (Windows)
+        if: runner.os == 'Windows'
+        run: npm run test:host
+      - name: Panel in a real browser
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:webview
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: web-explorer
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sp_test
+          POSTGRES_PASSWORD: sp_test_local
+          POSTGRES_DB: solanapilot_test
+        ports: ["55432:5432"]
+        options: --health-cmd "pg_isready -U sp_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # A throwaway database inside this job, not a secret.
+      DATABASE_URL_TEST: postgresql://sp_test:sp_test_local@127.0.0.1:55432/solanapilot_test
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web-explorer/package-lock.json
+      # The website is checked with ESLint and its settings from the root.
+      - run: npm ci --no-audit --no-fund
+        working-directory: .
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # What is accepted below this level, and why, is in docs/SECURITY.md.
+      - name: No critical problems in dependencies
+        run: |
+          npm audit --audit-level=critical
+          npm audit --audit-level=critical --prefix web-explorer

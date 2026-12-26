@@ -1,4 +1,11 @@
-import type { ConversationEntry } from "./types";
+import type { LlmMessage } from "../ai/types";
+import type { ChatMode } from "./protocol";
+
+export interface ConversationEntry {
+  role: "user" | "assistant";
+  content: string;
+  mode: ChatMode;
+}
 
 export const DEFAULT_MAX_HISTORY_MESSAGES = 10;
 
@@ -32,15 +39,17 @@ export class HistoryStore {
     return this.entries;
   }
 
-  public formatForPrompt(): string {
-    const limit = Math.max(1, this.maxEntriesProvider());
-    return this.entries
-      .slice(-limit)
-      .map(
-        (entry) =>
-          `${entry.role === "user" ? "User" : "Assistant"} (${entry.mode}): ${entry.content}`,
-      )
-      .join("\n\n");
+  /** The conversation so far as messages for the model, starting with a user message. */
+  public toMessages(): LlmMessage[] {
+    const recent = this.entries.slice(-Math.max(1, this.maxEntriesProvider()));
+    const first = recent.findIndex((entry) => entry.role === "user");
+    const messages: LlmMessage[] = [];
+    for (const { role, content } of first === -1 ? [] : recent.slice(first)) {
+      const last = messages.at(-1);
+      // Some providers refuse two messages in a row from the same side.
+      if (last?.role === role) last.content += `\n\n${content}`;
+      else messages.push({ role, content });
+    }
+    return messages;
   }
 }
-

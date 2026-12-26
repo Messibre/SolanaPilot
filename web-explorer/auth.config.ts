@@ -7,7 +7,7 @@ import type { NextAuthConfig } from "next-auth";
  */
 export const authConfig = {
   providers: [],
-  session: { strategy: "jwt" },
+  session: { strategy: "jwt", maxAge: 7 * 24 * 60 * 60 },
   secret: process.env.AUTH_SECRET,
   trustHost: true,
   // Explicit: without it the proxy resolved the session endpoint to "/session" and every JWT read as signed out.

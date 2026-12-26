@@ -13,53 +13,54 @@ import {
 
 export const timeoutsSchema = z
   .strictObject({
-    requestMs: z.number().int().min(1000).max(300000).default(30000),
+    requestMs: z.number().int().min(1000).max(300000).default(300000),
+    /** A model on the user's own computer can be much slower than a hosted one. */
+    ollamaMs: z.number().int().min(1000).max(3600000).default(900000),
   })
-  .default({ requestMs: 30000 });
+  .prefault({});
 
 export const retriesSchema = z
   .strictObject({
     maxRetries: z.number().int().min(0).max(5).default(2),
   })
-  .default({ maxRetries: 2 });
+  .prefault({});
 
 export const budgetsSchema = z
   .strictObject({
     maxSteps: z.number().int().min(1).max(100).default(25),
-    maxTokens: z.number().int().min(1000).max(1000000).default(100000),
-    maxWallClockSec: z.number().int().min(10).max(3600).default(300),
+    maxTokens: z.number().int().min(1000).max(10000000).default(500000),
+    /** Time spent waiting for the model. Builds and the user's reading time do not count. */
+    maxWallClockSec: z.number().int().min(10).max(7200).default(1800),
   })
-  .default({
-    maxSteps: 25,
-    maxTokens: 100000,
-    maxWallClockSec: 300,
-  });
+  .prefault({});
 
 export const ollamaSchema = z
   .strictObject({
     baseUrl: z.string().trim().min(1).max(2048).default("http://127.0.0.1:11434"),
   })
-  .default({ baseUrl: "http://127.0.0.1:11434" });
+  .prefault({});
 
 export const customEndpointSchema = z
   .strictObject({
-    url: z.string().trim().max(2048).optional(),
+    baseUrl: z.string().trim().max(2048).default(""),
     isLocal: z.boolean().default(false),
   })
-  .default({ isLocal: false });
+  .prefault({});
 
 export const configSchema = z.strictObject({
   provider: providerIdSchema.default("gemini"),
-  model: modelNameSchema.default("gemini-2.0-flash"),
-  fallbackOrder: z
-    .array(providerIdSchema)
-    .default(["gemini", "anthropic", "openaiCompatible", "ollama"]),
+  /** Empty = the provider's default model from ai/models.ts. */
+  model: z.union([z.literal(""), modelNameSchema]).default(""),
+  /**
+   * Providers to try when the chosen one fails. Empty by default: a fallback sends the user's code
+   * to another company, so it happens only when the user names that company here.
+   */
+  fallbackOrder: z.array(providerIdSchema).max(6).default([]),
   timeouts: timeoutsSchema,
   retries: retriesSchema,
   budgets: budgetsSchema,
   ollama: ollamaSchema,
   customEndpoint: customEndpointSchema,
-  autoContextRefresh: z.boolean().default(true),
   maxHistoryMessages: z.number().int().min(1).max(100).default(10),
 });
 

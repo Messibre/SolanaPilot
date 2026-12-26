@@ -2,17 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { linkIdentity, prismaAccountLinkDb } from "@/lib/accounts";
-import { verifySiwsMessage, defaultNonceStore } from "@/lib/siws";
-import { siwsExpectations } from "@/lib/env";
-import { accountRateLimiter, enforceRateLimit } from "@/lib/http";
+import { verifyBrowserSignature } from "@/lib/siws/browser";
+import { linkStatement } from "@/lib/siws/format";
+import { accountRateLimiter, enforceRateLimit, isSameOrigin, readJson } from "@/lib/http";
 
 const linkSolanaSchema = z.object({
   provider: z.literal("solana"),
-  message: z.string().min(1, "SIWS message is required"),
-  signature: z.string().min(1, "Signature is required"),
+  message: z.string().min(1),
+  signature: z.string().min(1),
 });
 
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const limited = await enforceRateLimit(request, accountRateLimiter);
   if (limited) return limited;
 
@@ -22,33 +23,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  const parsed = linkSolanaSchema.safeParse(body);
+  const parsed = linkSolanaSchema.safeParse(await readJson(request));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Validation failed", details: parsed.error.issues },
+      { error: "The request is not valid." },
       { status: 400 }
     );
   }
 
   const { message, signature } = parsed.data;
 
-  // Re-prove ownership. Domain/URI come from AUTH_URL, never from request headers (F-08).
-  const expected = siwsExpectations();
-
-  const verifyResult = await verifySiwsMessage({
-    message,
-    signature,
-    expectedDomain: expected.domain,
-    expectedUri: expected.uri,
-    nonceStore: defaultNonceStore,
-  });
+  // Re-prove ownership, for this account only.
+  const verifyResult = await verifyBrowserSignature(message, signature, linkStatement(userId));
 
   if (!verifyResult.ok) {
     return NextResponse.json(
