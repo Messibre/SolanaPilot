@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * Chat webview in a real browser (T-093). The real HTML from src/chat/html.ts and the real
- * media/chat.js + chat.css are served by a tiny static server (see fixtures.ts); acquireVsCodeApi is
+ * scripts and style sheets in media/ are served by a tiny static server (see fixtures.ts); acquireVsCodeApi is
  * stubbed and extension messages are replayed with window.postMessage. See docs/TESTING.md.
  */
 export default defineConfig({

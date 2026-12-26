@@ -1,11 +1,13 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { buildChatHtml } from "../src/chat/html";
+import { buildChatHtml, STYLES } from "../src/chat/html";
 import type { WebviewOutgoingMessage } from "../src/chat/protocol";
 
+/** Files of the page: nothing outside media/ can be asked for. */
+const MEDIA = /^\/media\/[\w/-]+\.(css|js)$/;
 const ROOT = path.resolve(__dirname, "..");
 
 /** Subset of real VS Code theme variables (Default Dark Modern / Default Light Modern). */
@@ -15,6 +17,16 @@ export const THEMES = {
     vars: {
       "--vscode-editor-background": "#1f1f1f",
       "--vscode-editor-foreground": "#cccccc",
+      "--vscode-foreground": "#cccccc",
+      "--vscode-focusBorder": "#0078d4",
+      "--vscode-button-background": "#0078d4",
+      "--vscode-input-background": "#313131",
+      "--vscode-input-foreground": "#cccccc",
+      "--vscode-input-placeholderForeground": "#989898",
+      "--vscode-dropdown-background": "#313131",
+      "--vscode-dropdown-foreground": "#cccccc",
+      "--vscode-list-hoverBackground": "#2a2d2e",
+      "--vscode-errorForeground": "#f85149",
       "--vscode-sideBar-background": "#181818",
       "--vscode-editorWidget-background": "#202020",
       "--vscode-widget-border": "#313131",
@@ -29,6 +41,12 @@ export const THEMES = {
     vars: {
       "--vscode-editor-background": "#ffffff",
       "--vscode-editor-foreground": "#3b3b3b",
+      "--vscode-foreground": "#3b3b3b",
+      "--vscode-focusBorder": "#005fb8",
+      "--vscode-button-background": "#005fb8",
+      "--vscode-dropdown-background": "#ffffff",
+      "--vscode-dropdown-foreground": "#3b3b3b",
+      "--vscode-list-hoverBackground": "#f2f2f2",
       "--vscode-sideBar-background": "#f8f8f8",
       "--vscode-editorWidget-background": "#f8f8f8",
       "--vscode-widget-border": "#e5e5e5",
@@ -51,6 +69,8 @@ export const THEMES = {
     vars: {
       "--vscode-editor-background": "#000000",
       "--vscode-editor-foreground": "#ffffff",
+      "--vscode-foreground": "#ffffff",
+      "--vscode-sideBar-background": "#000000",
       "--vscode-editorWidget-background": "#0c141f",
       "--vscode-widget-border": "#6fc3df",
       "--vscode-contrastBorder": "#6fc3df",
@@ -63,6 +83,29 @@ export const THEMES = {
       "--vscode-textLink-foreground": "#21a6ff",
       "--vscode-errorForeground": "#f48771",
       "--vscode-button-background": "#000000",
+      "--vscode-button-foreground": "#ffffff",
+      "--vscode-font-family": "-apple-system, 'Segoe UI', sans-serif",
+      "--vscode-font-size": "13px",
+      "--vscode-editor-font-family": "Consolas, 'Courier New', monospace",
+    },
+  },
+  highContrastLight: {
+    bodyClass: "vscode-high-contrast-light",
+    vars: {
+      "--vscode-editor-background": "#ffffff",
+      "--vscode-editor-foreground": "#292929",
+      "--vscode-foreground": "#292929",
+      "--vscode-sideBar-background": "#ffffff",
+      "--vscode-contrastBorder": "#0f4a85",
+      "--vscode-focusBorder": "#006bbd",
+      "--vscode-descriptionForeground": "#515151",
+      "--vscode-input-background": "#ffffff",
+      "--vscode-input-foreground": "#292929",
+      "--vscode-input-border": "#0f4a85",
+      "--vscode-textLink-foreground": "#0f4a85",
+      "--vscode-errorForeground": "#b5200d",
+      "--vscode-testing-iconPassed": "#007100",
+      "--vscode-button-background": "#0f4a85",
       "--vscode-button-foreground": "#ffffff",
       "--vscode-font-family": "-apple-system, 'Segoe UI', sans-serif",
       "--vscode-font-size": "13px",
@@ -92,6 +135,15 @@ interface WorkerFixtures {
   origin: string;
 }
 
+/** The styles that VS Code puts into every webview, as far as they touch the panel (webview/browser/pre/index.html). */
+const VSCODE_STYLES = `@layer vscode-default {
+  body { background-color: transparent; color: var(--vscode-editor-foreground); font-family: var(--vscode-font-family); margin: 0; padding: 0 20px; }
+  a { color: var(--vscode-textLink-foreground); }
+  input:focus, select:focus, textarea:focus { outline: 1px solid -webkit-focus-ring-color; outline-offset: -1px; }
+  code { color: var(--vscode-textPreformat-foreground, #8f8f8f); background-color: var(--vscode-textPreformat-background, #80808033); padding: 1px 3px; border-radius: 4px; }
+  pre code { background-color: transparent; padding: 0; }
+}`;
+
 const NONCE = "e2eNonceAbcdefghijklmnopqrstuvwx";
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
@@ -103,21 +155,25 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         if (url.pathname === "/" || url.pathname === "/index.html") {
           const html = buildChatHtml({
             cspSource: origin,
-            styleUri: `${origin}/media/chat.css`,
+            styleUris: STYLES.map((file) => `${origin}/media/${file}`),
             scriptUri: `${origin}/media/chat.js`,
             nonce: NONCE,
           });
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(html);
+          res.end(html.replace("</title>", `</title><link rel="stylesheet" href="${origin}/vscode.css">`));
           return;
         }
-        const file = { "/media/chat.css": "media/chat.css", "/media/chat.js": "media/chat.js" }[url.pathname];
-        if (!file) {
+        if (url.pathname === "/vscode.css") {
+          res.writeHead(200, { "Content-Type": "text/css" }).end(VSCODE_STYLES);
+          return;
+        }
+        const file = path.join(ROOT, url.pathname);
+        if (!MEDIA.test(url.pathname) || !existsSync(file)) {
           res.writeHead(404).end();
           return;
         }
         res.writeHead(200, { "Content-Type": file.endsWith(".css") ? "text/css" : "text/javascript" });
-        res.end(readFileSync(path.join(ROOT, file)));
+        res.end(readFileSync(file));
       });
       await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

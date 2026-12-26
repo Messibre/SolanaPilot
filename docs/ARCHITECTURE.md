@@ -39,7 +39,7 @@ The extension and the website share no server. The registry on devnet is the onl
 
 `npm run check:boundaries` fails when `core`, `security`, `ai` or `agent` import `vscode`.
 
-The page in the panel is untrusted. Every message from it is checked by a schema in `src/chat/protocol.ts`, and it can only start
+The page in the panel is plain JavaScript modules and three style sheets in `media/`, without a bundler. It is untrusted. Every message from it is checked by a schema in `src/chat/protocol.ts`, and it can only start
 actions from a fixed list. One run is described in [AGENT_PIPELINE.md](AGENT_PIPELINE.md).
 
 ## Registry program (`programs/registry/`)

@@ -47,6 +47,8 @@ export const answers = {
 
 /** Answers by purpose, so a test does not depend on the order of the requests. */
 export class ScriptedClient extends MockLlmClient {
+  /** Stands for a real provider, not for the demo. */
+  public override readonly id = "gemini";
   constructor(private readonly script: Partial<Record<LlmPurpose, unknown>> = answers) {
     super();
   }

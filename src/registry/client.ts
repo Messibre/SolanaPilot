@@ -8,7 +8,7 @@ import { BorshCoder, type Idl } from "@anchor-lang/core";
 import { PublicKey, Transaction, TransactionInstruction, type AccountMeta, type Connection } from "@solana/web3.js";
 import idl from "../../idl/solanapilot_registry.json";
 import type { RegistryEntry, RegistryReceipt, RegistryService } from "../agent/host";
-import { ConfigError, ProviderError, SolanaPilotError, ToolCrashedError } from "../core/errors";
+import { ConfigError, ProviderError, RegistryMissingError, SolanaPilotError, ToolCrashedError } from "../core/errors";
 import { createConnection } from "../deploy/chain";
 import { assertGenesis } from "../deploy/target";
 import type { DeployTarget } from "../deploy/types";
@@ -58,7 +58,7 @@ export class RegistryClient implements RegistryService {
     const [registry, entry] = await this.call("read the registry", () =>
       this.connection.getMultipleAccountsInfo([REGISTRY_PROGRAM_ID, entryAddress(programId)]),
     );
-    if (!registry?.executable) throw new ConfigError(`The public registry does not exist on this network (${this.options.target.cluster}).`);
+    if (!registry?.executable) throw new RegistryMissingError(this.options.target.cluster);
     if (!entry?.owner.equals(REGISTRY_PROGRAM_ID)) return undefined;
     const raw = coder.accounts.decode<RawEntry>("ProgramEntry", entry.data);
     return {

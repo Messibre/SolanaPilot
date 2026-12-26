@@ -7,8 +7,7 @@ import { z } from "zod";
 import { generateStructured } from "../../ai/structured";
 import type { LlmClient } from "../../ai/types";
 import { ConfigError, SchemaViolationError } from "../../core/errors";
-import type { Cluster } from "../../deploy/types";
-import { FRONTEND_FIXED_FILES, frontendFixedFiles } from "../../project/frontendTemplates";
+import { FRONTEND_FIXED_FILES, frontendFixedFiles, type AppNetwork } from "../../project/frontendTemplates";
 import { assertModelFiles } from "../../project/modelFiles";
 import { toChanges, type FileChange } from "../../project/project";
 import { readWorkspaceFile } from "../../security/safeWrite";
@@ -28,7 +27,7 @@ export interface FrontendStageInput {
   client: LlmClient;
   workspaceRoot: string;
   programName: string;
-  cluster: Cluster;
+  network: AppNetwork;
   userPrompt: string;
   signal?: AbortSignal;
 }
@@ -72,7 +71,7 @@ export async function frontendStage(input: FrontendStageInput): Promise<FileChan
   assertModelFiles(root, "frontend", programName, files);
   if (!files.some((file) => file.path === "app/src/App.tsx")) throw new SchemaViolationError("The AI did not send app/src/App.tsx.");
 
-  return toChanges(root, [...frontendFixedFiles(idl, input.cluster), ...files]).map((change) =>
+  return toChanges(root, [...frontendFixedFiles(idl, input.network), ...files]).map((change) =>
     change.path === "app/package.json" ? { ...change, warning: "Lists the npm packages the web app downloads." } : change,
   );
 }

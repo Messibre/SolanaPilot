@@ -2,7 +2,7 @@
  * Shared Playwright fixtures for the web explorer E2E suite (T-080).
  *
  * - `db`            PrismaClient bound to DATABASE_URL_TEST; every scenario starts with empty tables.
- * - `mockRpc`       control the mock Solana RPC (mode ok|down|corrupt|slow, stats, seed).
+ * - `mockRpc`       control the mock Solana RPC (mode ok|down|corrupt|slow|no-programs, stats, seed).
  * - `seededRegistry` registry entries served by the mock RPC (IDL-encoded by Anchor's coder).
  * - `fakeWallet`    injects `window.phantom.solana` backed by a real ed25519 keypair (tweetnacl in the page).
  * - `signedIn`      signs in through the UI with the fake wallet.
@@ -17,7 +17,7 @@ import nacl from "tweetnacl";
 import bs58 from "bs58";
 import { APP_URL, RPC_URL, SERVER_LOG, WEB_ROOT, testDatabaseUrl } from "./support/env";
 
-export type RpcMode = "ok" | "down" | "corrupt" | "slow";
+export type RpcMode = "ok" | "down" | "corrupt" | "slow" | "no-programs";
 
 export interface SeedEntry {
   programId: string;
@@ -31,6 +31,8 @@ export interface SeedEntry {
   generatorVersion: string;
   deploymentCount: number;
   bump?: number;
+  /** What the network has at the program ID. Without it: a program that the creator can change. */
+  chain?: { kind: "program"; authority: string } | { kind: "final" | "closed" | "missing" };
 }
 
 export interface SeedFile {

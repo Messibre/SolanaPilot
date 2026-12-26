@@ -37,8 +37,8 @@ stand-in with a real key and real signatures. Nothing else is replaced, and your
 `npm run e2e` (Playwright) starts, on free ports:
 
 1. **Mock Solana RPC** — `web-explorer/scripts/mock-rpc.mjs`. Serves `getHealth`, `getProgramAccounts` (and a few trivial methods). Accounts are encoded with Anchor's `BorshAccountsCoder` from the real `lib/idl.json`, from the seed in `e2e/fixtures/registry-seed.json`. Control endpoints:
-   - `POST /__mode {"mode":"ok|down|corrupt|slow"}` — `down` resets every JSON-RPC connection, `corrupt` adds one account with a valid discriminator and an undecodable body, `slow` delays responses (`MOCK_RPC_SLOW_MS`, default 2500 ms).
-   - `POST /__seed {"entries":[...]}` replaces the seed; `GET /__stats[?reset=1]` counts served JSON-RPC calls.
+   - `POST /__mode {"mode":"ok|down|corrupt|slow"}` — `down` resets every JSON-RPC connection, `corrupt` adds one account with a valid discriminator and an undecodable body, `no-programs` answers for the registry but not for single programs, `slow` delays responses (`MOCK_RPC_SLOW_MS`, default 2500 ms).
+   - `POST /__seed {"entries":[...]}` replaces the seed, and `chain` in an entry says what the network knows about that program; `GET /__stats[?reset=1]` counts served JSON-RPC calls.
 2. **The app, as production runs it** — `e2e/support/serve.mjs` runs `next build` then `next start`, and copies server output to `e2e/.logs/server.log`.
 3. **Test database** — `DATABASE_URL_TEST` from the environment or `web-explorer/.env.local`. The app under test gets it as its `DATABASE_URL`. Global setup applies the schema (migrations). Every scenario starts with empty tables (`TRUNCATE ... CASCADE`).
 
@@ -61,6 +61,11 @@ and in `web-explorer/.env.local` (git-ignored):
 ```
 DATABASE_URL_TEST="postgresql://sp_test:sp_test_local@127.0.0.1:55432/solanapilot_test"
 ```
+
+### Pages without a network, and pictures
+
+A second copy of the app runs without an RPC, for the pages that have no data at all. `screens.spec.ts` saves every page at 360, 768 and 1440 px in
+both themes to `web-explorer/test-results/screens/`.
 
 ### Fixtures (`e2e/fixtures.ts`)
 
@@ -106,8 +111,9 @@ The E2E scenario "build is offline-safe: no Google Fonts anywhere in the build o
 npm run e2e:webview
 ```
 
-`e2e-webview/` shows the real page (`src/chat/html.ts`, `media/`) in Chromium and replays the extension's messages. It covers first use, a whole
-run, approvals with the keyboard, errors, hostile messages, and an accessibility check with axe at 300 and 500 px in light, dark and high contrast.
+`e2e-webview/` shows the real page (`src/chat/html.ts`, `media/`) in Chromium and replays the extension's messages. `behaviour.spec.ts` covers
+first use, a whole run, the keyboard and focus. `answers.spec.ts` covers questions, results, errors and hostile messages. `states.spec.ts` opens every state at
+300 and 500 px in light, dark and high contrast, checks it with axe, allows no sideways scrolling, and saves a picture to `test-results/screens/`.
 It fails on any blocked resource, page error or console error. `src/chat/panel.test.ts` tests the extension's side of the same messages.
 
 ## Extension host smoke test (root)

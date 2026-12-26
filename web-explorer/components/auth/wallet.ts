@@ -108,7 +108,3 @@ export async function requestWalletSignature(
 
   return { address, message, signature: bs58.encode(signature) };
 }
-
-export function shortAddress(address: string): string {
-  return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
-}

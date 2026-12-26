@@ -1,50 +1,36 @@
 "use client";
 
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
-import { Moon, Sun, Monitor } from "lucide-react";
 
+const THEMES = {
+  system: { icon: Monitor, name: "system", next: "light" },
+  light: { icon: Sun, name: "light", next: "dark" },
+  dark: { icon: Moon, name: "dark", next: "system" },
+} as const;
+
+const isTheme = (value: string | undefined): value is keyof typeof THEMES => value !== undefined && Object.hasOwn(THEMES, value);
+
+/** System, light, dark, and again. The chosen theme is only known in the browser. */
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
+  useEffect(() => setIsMounted(true), []);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  if (!isMounted) return <div className="size-11 md:size-10" aria-hidden="true" />;
 
-  if (!mounted) {
-    return (
-      <div
-        className="size-11 md:size-9 rounded-md border border-border bg-surface"
-        aria-hidden="true"
-      />
-    );
-  }
-
-  const cycleTheme = () => {
-    if (theme === "system") setTheme("light");
-    else if (theme === "light") setTheme("dark");
-    else setTheme("system");
-  };
-
-  const getLabel = () => {
-    if (theme === "light") return "Theme: Light (click to switch to Dark)";
-    if (theme === "dark") return "Theme: Dark (click to switch to System)";
-    return "Theme: System (click to switch to Light)";
-  };
-
+  const { icon: Icon, name, next } = THEMES[isTheme(theme) ? theme : "system"];
+  const label = `Theme: ${name}. Change to ${next}`;
   return (
     <button
       type="button"
-      onClick={cycleTheme}
-      aria-label={getLabel()}
-      title={getLabel()}
-      className="inline-flex size-11 md:size-9 items-center justify-center rounded-md border border-border bg-surface text-foreground transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      onClick={() => setTheme(next)}
+      aria-label={label}
+      title={label}
+      className="inline-flex size-11 items-center justify-center rounded-lg text-text-muted hover:bg-surface-2 hover:text-text md:size-10"
     >
-      {theme === "light" && <Sun className="size-4 text-foreground" />}
-      {theme === "dark" && <Moon className="size-4 text-foreground" />}
-      {theme === "system" && <Monitor className="size-4 text-foreground" />}
-      <span className="sr-only">Toggle theme</span>
+      <Icon className="size-4" aria-hidden="true" />
     </button>
   );
 }

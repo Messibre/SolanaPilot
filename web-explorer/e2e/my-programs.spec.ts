@@ -57,7 +57,7 @@ test.describe("Activity (T-088)", () => {
     await expect(items).toHaveCount(seededRegistry.length);
 
     const expected = [...seededRegistry].sort((a, b) => b.lastUpdated - a.lastUpdated).map((e) => e.programName);
-    const shown = await items.locator("p.truncate").allTextContents();
+    const shown = await items.getByRole("link").allTextContents();
     expect(shown).toEqual(expected);
     await expect(page.getByText(/live registration/i)).toHaveCount(0);
     await expect(page.getByText(/not a live event stream/i)).toBeVisible();

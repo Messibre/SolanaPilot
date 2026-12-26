@@ -11,7 +11,8 @@ import type { RunHost, RunServices, RunStep, StepStatus, TestReport } from "./ho
 import { PipelineMachine, type PipelineStage } from "./pipeline";
 import type { ReviewResult } from "./stages/review";
 
-export type RunIntent = "create" | "change" | "deploy" | "register";
+/** "resume" goes on with files that an earlier run wrote. */
+export type RunIntent = "create" | "change" | "resume" | "deploy" | "register";
 export type RunOutcome = "done" | "cancelled" | "failed" | "budget_exhausted";
 
 export interface RunInput {
@@ -42,8 +43,12 @@ export interface RunSummary {
   tests?: TestReport;
   review?: ReviewResult;
   deployed?: { programId: string; cluster: string; signature?: string };
+  /** true once the deploy command ran. With `deployed` missing, nobody knows what reached the network. */
+  deployStarted?: boolean;
   /** Without a signature the program was in the registry before this run. */
   registered?: { signature?: string; entryAddress: string };
+  /** true when the network has no registry, so nothing can be registered there. */
+  registryMissing?: boolean;
   usage: BudgetUsage;
   durationMs: number;
 }
@@ -59,7 +64,9 @@ export interface RunState {
   review?: ReviewResult;
   reviewMissing: boolean;
   deployed?: RunSummary["deployed"];
+  deployStarted?: boolean;
   registered?: RunSummary["registered"];
+  registryMissing?: boolean;
   /** Extra sentence for the end of the summary, such as why nothing was deployed. */
   note?: string;
 }
@@ -75,7 +82,7 @@ export interface RunContext extends RunInput {
   goTo: (stage: PipelineStage) => void;
 }
 
-const START_STAGE: Record<RunIntent, PipelineStage> = { create: "PLAN", change: "PLAN", deploy: "BUILD", register: "DEPLOY" };
+const START_STAGE: Record<RunIntent, PipelineStage> = { create: "PLAN", change: "PLAN", resume: "BUILD", deploy: "BUILD", register: "DEPLOY" };
 
 export function createContext(input: RunInput, client: LlmClient): RunContext {
   const machine = new PipelineMachine({
@@ -104,6 +111,12 @@ export function createContext(input: RunInput, client: LlmClient): RunContext {
 
 function throwIfCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new RunCancelledError();
+}
+
+/** The part that says what happened. The rest of the message explains it. */
+export function firstSentence(text: string): string {
+  const end = text.search(/[.!?]\s/);
+  return end === -1 ? text : text.slice(0, end + 1);
 }
 
 export function plural(count: number, one: string, many: string): string {

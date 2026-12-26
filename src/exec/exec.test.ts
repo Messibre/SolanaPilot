@@ -65,6 +65,14 @@ describe("tool check", () => {
     expect((await anchorOf("anchor-cli 0.31.0"))?.ok).toBe(false);
     expect((await anchorOf(""))?.ok).toBe(false);
   });
+
+  it("does not accept versions that the README calls too old", async () => {
+    const versions: Record<string, string> = { cargo: "cargo 1.60.0 (d1fd9fe2c 2022-03-01)", solana: "solana-cli 1.18.26 (src:0; feat:1)", node: "v16.20.2", npm: "8.19.4", anchor: "anchor-cli 1.2.2" };
+    const checked = await checkTools(async (file) => ({ exitCode: 0, stdout: versions[file] ?? "solana-test-validator 1.18.26", stderr: "" }), ".");
+    const old = checked.filter((tool) => !tool.ok).map((tool) => tool.name);
+    expect(old).toEqual(["Rust", "Solana CLI", "Solana test validator", "Node.js"]);
+    expect(checked.find((tool) => tool.name === "Node.js")?.text).toBe("16.20.2 is too old. 22 or newer is needed.");
+  });
 });
 
 /** Runs the test runner command, the one allowed command that can start any script of ours. */
@@ -73,7 +81,7 @@ function nodeScript(source: string): { cwd: string; args: string[] } {
   const script = path.join(cwd, "node_modules", "ts-mocha", "bin", "ts-mocha");
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.writeFileSync(script, source);
-  return { cwd, args: [script, "-p", "tsconfig.json", "--timeout", "1000", "--reporter", "json", "tests/a.ts"] };
+  return { cwd, args: [script, "-p", "tsconfig.json", "--timeout", "1000", "--no-config", "--reporter", "json", "--reporter-option", "output=/tmp/report-0.json", "tests/a.ts"] };
 }
 
 const isAlive = (pid: number): boolean => {

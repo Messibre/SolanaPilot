@@ -85,6 +85,12 @@ export function toProviderError(label: string, err: unknown): SolanaPilotError {
   return classify(err);
 }
 
+/** A server can quote the key it got in its error text. Keys of custom servers have no known format. */
+function withoutKeys(text: string, headers: Record<string, string> = {}): string {
+  const keys = Object.values(headers).map((value) => value.replace(/^Bearer /, "")).filter((value) => value.length >= 8);
+  return keys.reduce((rest, key) => rest.replaceAll(key, "[REDACTED]"), redactString(text));
+}
+
 /** Sends one guarded request and returns the successful response. Throws typed errors only. */
 export async function callProvider(call: ProviderCall): Promise<Response> {
   try {
@@ -99,7 +105,7 @@ export async function callProvider(call: ProviderCall): Promise<Response> {
       { allowLoopback: call.isLocal ?? false, fetchFn: call.fetchFn },
     );
     if (response.ok) return response;
-    const rawBody = await response.text();
+    const rawBody = withoutKeys(await response.text(), call.headers);
     throw httpError(call.label, call.model, response.status, rawBody);
   } catch (err: unknown) {
     throw toProviderError(call.label, err);

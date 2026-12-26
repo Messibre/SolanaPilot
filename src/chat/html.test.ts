@@ -4,7 +4,7 @@ import { buildChatHtml, type WebviewHtmlOptions } from "./html";
 describe("Webview HTML Builder (T-051)", () => {
   const defaultOptions: WebviewHtmlOptions = {
     cspSource: "vscode-webview://*",
-    styleUri: "vscode-resource://media/chat.css",
+    styleUris: ["vscode-resource://media/chat.css", "vscode-resource://media/chat/path.css"],
     scriptUri: "vscode-resource://media/chat.js",
     nonce: "test-random-nonce-1234567890abcdef",
   };
@@ -20,6 +20,7 @@ describe("Webview HTML Builder (T-051)", () => {
   it("links chat.css and chat.js via webview URIs with nonce on script", () => {
     const html = buildChatHtml(defaultOptions);
     expect(html).toContain('href="vscode-resource://media/chat.css"');
+    expect(html).toContain('href="vscode-resource://media/chat/path.css"');
     expect(html).toContain(`nonce="${defaultOptions.nonce}"`);
     expect(html).toContain('src="vscode-resource://media/chat.js"');
   });

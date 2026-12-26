@@ -4,12 +4,12 @@
  */
 
 import { z } from "zod";
-import type { ApprovalKind, RunStep, StepStatus, TestResult } from "../agent/host";
+import type { ApprovalKind, BuildProblem, BuildStatus, RunStep, StepStatus, TestResult } from "../agent/host";
 import type { RunOutcome } from "../agent/runContext";
 import type { PlanOutput } from "../agent/stages/plan";
 import type { ReviewFinding } from "../agent/stages/review";
 import { providerIdSchema, type ProviderId } from "../core/validation";
-import type { ToolCheck } from "../exec/toolCheck";
+import { ToolNameSchema, type ToolStatus } from "./toolHelp";
 
 export const MAX_MESSAGE_TEXT_LENGTH = 100_000;
 
@@ -21,10 +21,14 @@ const id = z.string().min(1).max(100);
 
 /** Buttons in the panel that start something outside of it. */
 export const PanelActionSchema = z.enum([
-  "setKey", "testConnection", "checkTools", "installHelp", "openFolder", "openSettings",
+  "setKey", "getKey", "testConnection", "checkTools", "installHelp", "openFolder", "openSettings",
   "showLogs", "exportReceipt", "deploy", "register", "frontend", "startApp", "openExplorer", "getSol",
+  "retry", "fixBuild", "chooseAi",
 ]);
 export type PanelAction = z.infer<typeof PanelActionSchema>;
+
+/** Buttons that only fill in the input. The page does this alone, so no message is sent. */
+export type PageAction = "change" | "switchToBuild";
 
 export const IncomingWebviewMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }).strict(),
@@ -36,6 +40,7 @@ export const IncomingWebviewMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approval"), id, approved: z.boolean() }).strict(),
   z.object({ type: z.literal("viewDiff"), id, path: z.string().min(1).max(1024) }).strict(),
   z.object({ type: z.literal("action"), action: PanelActionSchema }).strict(),
+  z.object({ type: z.literal("toolHelp"), tool: ToolNameSchema }).strict(),
 ]);
 
 export type IncomingWebviewMessage = z.infer<typeof IncomingWebviewMessageSchema>;
@@ -56,20 +61,28 @@ export interface PanelSettings {
   /** false until the user has picked a provider themselves. */
   providerChosen: boolean;
   key: "saved" | "missing" | "not needed";
+  /** Why the last check of the key or the connection failed. */
+  keyProblem?: string;
   /** undefined = not checked yet. */
-  tools?: ToolCheck[];
+  tools?: ToolStatus[];
+  /** What to know about installing tools on this system. */
+  toolNote?: string;
   hasFolder: boolean;
+  /** true when the wallet file does not exist. undefined = found, or not known yet. */
+  noWallet?: boolean;
   running: boolean;
 }
 
 export interface ActionButton {
-  action: PanelAction;
+  action: PanelAction | PageAction;
   label: string;
 }
 
 export interface LabelValue {
   label: string;
   value: string;
+  /** How it is shown: an address in groups of four, a transaction, or a line of a sum. */
+  kind?: "address" | "transaction" | "amount" | "total";
 }
 
 /** A question to the user. Nothing happens until the answer. */
@@ -91,17 +104,21 @@ export type WebviewOutgoingMessage =
   | PanelSettings
   /** A run started from a command: shown as if the user had typed it. */
   | { type: "userMessage"; text: string; mode: ChatMode }
-  | { type: "runStarted"; mode: ChatMode }
+  /** `steps` are the steps this run can reach, in order. Empty for an answer. */
+  | { type: "runStarted"; mode: ChatMode; steps: readonly RunStep[] }
   | { type: "response"; text: string }
   | { type: "notice"; text: string; actions?: ActionButton[] }
-  | { type: "error"; text: string; detail?: string; actions: ActionButton[] }
+  /** `changed` says what is different on disk and on the network after the error. */
+  | { type: "error"; text: string; changed?: string; detail?: string; more?: LabelValue[]; actions: ActionButton[] }
   | { type: "step"; step: RunStep; status: StepStatus; text: string }
   | { type: "plan"; plan: PlanOutput }
+  | { type: "build"; attempt: number; status: BuildStatus; problems: BuildProblem[] }
   | ApprovalView
   | { type: "approvalClosed"; id: string; approved: boolean }
   | { type: "log"; step: RunStep; text: string }
   | { type: "tests"; tests: TestResult[] }
   | { type: "findings"; summary: string; findings: ReviewFinding[] }
-  | { type: "result"; text: string; items: LabelValue[]; actions: ActionButton[] }
+  /** `items` are shown, `more` is folded away. */
+  | { type: "result"; outcome: RunOutcome; text: string; programName?: string; address?: string; items: LabelValue[]; more: LabelValue[]; actions: ActionButton[] }
   | { type: "insertCode" }
   | { type: "runEnded"; outcome: RunOutcome };

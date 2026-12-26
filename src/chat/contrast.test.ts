@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // WCAG relative luminance formula
@@ -114,5 +116,32 @@ describe("Design System WCAG Contrast Tests (Agent.md §14)", () => {
       );
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     });
+  });
+});
+
+/** The panel's own colors, read from its style sheet, on the backgrounds of common VS Code themes. */
+describe("the accent of the panel", () => {
+  const css = readFileSync(path.resolve(__dirname, "..", "..", "media", "chat.css"), "utf8");
+  const [dark, light] = ["body {", "body.vscode-light {"].map((selector) => {
+    const block = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)));
+    return (name: string): string => new RegExp(`${name}: (#[0-9a-f]{6})`).exec(block)?.[1] ?? "";
+  });
+  const themes: Array<[string, (name: string) => string, string]> = [
+    ["Dark Modern, side bar", dark, "#181818"],
+    ["Dark Modern, editor", dark, "#1f1f1f"],
+    ["Dark+", dark, "#252526"],
+    ["Solarized Dark", dark, "#002b36"],
+    ["Light Modern, side bar", light, "#f8f8f8"],
+    ["Light+", light, "#f3f3f3"],
+    ["Solarized Light", light, "#eee8d5"],
+  ];
+  it.each(themes)("links and focus can be seen in %s", (_name, color, background) => {
+    expect(contrastRatio(color("--accent-text"), background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(color("--accent"), background)).toBeGreaterThanOrEqual(3);
+  });
+  it("the text on the main button can be read", () => {
+    for (const color of [dark, light]) {
+      for (const name of ["--accent", "--accent-hover"]) expect(contrastRatio("#ffffff", color(name))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

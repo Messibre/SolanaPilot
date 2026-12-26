@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test";
 import { test, expect } from "./fixtures";
+import { byName } from "./pages";
 
 /** On screen = some part of the box is inside the viewport (Playwright's toBeVisible ignores transforms). */
 async function onScreen(locator: Locator): Promise<boolean> {
@@ -23,13 +24,11 @@ test.describe("UI polish (T-091, F-15..F-19)", () => {
     expect(await onScreen(skip)).toBe(false);
   });
 
-  test("version text never starts with vv", async ({ page, seededRegistry }) => {
-    await page.goto("/");
-    await expect(page.getByText(seededRegistry[0].programName).first()).toBeVisible();
-    const table = page.getByRole("table");
-    await expect(table.getByText(/\bvv\d/)).toHaveCount(0);
+  test("version text never starts with vv", async ({ page }) => {
     // The seed has one entry whose on-chain version already starts with "v".
-    await expect(table.getByText("v1.2.3", { exact: true })).toBeVisible();
+    await page.goto(`/program/${byName("Long Description").programId}`);
+    await expect(page.getByText("v1.2.3", { exact: true })).toBeVisible();
+    await expect(page.getByText(/\bvv\d/)).toHaveCount(0);
   });
 
   test("404 page has a main landmark", async ({ page, logGuard }) => {
@@ -47,7 +46,7 @@ test.describe("UI polish (T-091, F-15..F-19)", () => {
     page.on("request", (r) => {
       if (r.url().includes("/_vercel/insights")) analytics.push(r.url());
     });
-    for (const path of ["/", "/programs", "/activity", "/profile"]) {
+    for (const path of ["/", "/explorer", `/program/${byName("Token Vault").programId}`, "/programs", "/activity", "/profile"]) {
       await page.goto(path);
       await expect(page.getByRole("main")).toBeVisible();
     }

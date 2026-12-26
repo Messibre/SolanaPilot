@@ -29,6 +29,7 @@ id.json
 
 # TypeScript
 *.js
+!media/**/*.js
 !out/**/*.js
 *.map
 *.d.ts

@@ -11,9 +11,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   outputFileTracingRoot: __dirname,
   poweredByHeader: false,
-  images: {
-    unoptimized: true,
-  },
+  // Titles, canonical links and share previews are always in the <head>, not only for the bots Next.js knows.
+  htmlLimitedBots: /.*/,
 };
 
 export default nextConfig;

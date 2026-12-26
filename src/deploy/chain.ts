@@ -6,6 +6,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { ProviderError } from "../core/errors";
 import { redactString } from "../security/redact";
+import { LOOPBACK_HOSTS } from "./target";
 import type { Chain, ProgramState } from "./types";
 
 const RPC_TIMEOUT_MS = 15_000;
@@ -25,12 +26,16 @@ export function programDataAddress(programId: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([programId.toBuffer()], new PublicKey(UPGRADEABLE_LOADER_ID))[0];
 }
 
-async function call<T>(what: string, fn: () => Promise<T>): Promise<T> {
+async function callNetwork<T>(rpcUrl: string, what: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err: unknown) {
+    const isLocal = LOOPBACK_HOSTS.has(new URL(rpcUrl).hostname);
+    const advice = isLocal
+      ? "Start your local network in a terminal with: solana-test-validator"
+      : "Check your internet connection, or try again later.";
     const detail = redactString(err instanceof Error ? err.message : String(err)).slice(0, 200);
-    throw new ProviderError(`Could not ${what}: the Solana network did not answer (${detail}).`, true, err);
+    throw new ProviderError(`Could not ${what}: the Solana network did not answer (${detail}). ${advice}`, true, err);
   }
 }
 
@@ -45,11 +50,11 @@ export function parseProgramData(data: Uint8Array): ProgramState | undefined {
 export function createChain(rpcUrl: string, fetchFn?: typeof fetch): Chain {
   const connection = createConnection(rpcUrl, fetchFn);
   return {
-    genesisHash: () => call("check the network", () => connection.getGenesisHash()),
-    balanceLamports: (address) => call("read the wallet balance", () => connection.getBalance(new PublicKey(address))),
-    rentLamports: (bytes) => call("read the storage price", () => connection.getMinimumBalanceForRentExemption(bytes)),
+    genesisHash: () => callNetwork(rpcUrl, "check the network", () => connection.getGenesisHash()),
+    balanceLamports: (address) => callNetwork(rpcUrl, "read the wallet balance", () => connection.getBalance(new PublicKey(address))),
+    rentLamports: (bytes) => callNetwork(rpcUrl, "read the storage price", () => connection.getMinimumBalanceForRentExemption(bytes)),
     programState: (programId) =>
-      call("look up the program", async () => {
+      callNetwork(rpcUrl, "look up the program", async () => {
         const info = await connection.getAccountInfo(programDataAddress(new PublicKey(programId)));
         return info ? parseProgramData(info.data) : undefined;
       }),

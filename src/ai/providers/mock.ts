@@ -4,6 +4,7 @@
  * Zero vscode imports allowed.
  */
 
+import type { ProviderId } from "../../core/validation";
 import type { LlmClient, LlmRequest, LlmResult } from "../types";
 
 export type ScriptedItem =
@@ -11,7 +12,7 @@ export type ScriptedItem =
   | { type: "error"; error: Error; delayMs?: number };
 
 export class MockLlmClient implements LlmClient {
-  public readonly id = "mock" as const;
+  public readonly id: ProviderId = "mock";
   private queue: ScriptedItem[] = [];
   public readonly calls: LlmRequest[] = [];
   private isHealthy = true;

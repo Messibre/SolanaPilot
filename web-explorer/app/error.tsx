@@ -1,58 +1,29 @@
 "use client";
 
-import { AlertCircle, RefreshCw, Home } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { buttonClass } from "@/components/ui/button";
 
-export default function Error({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+/** Shown inside the normal page when something broke that nobody expected. */
+export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-bg text-text">
-      <div className="text-center max-w-md rounded-lg border border-border bg-surface p-8">
-        <div className="size-12 rounded-lg bg-surface-2 flex items-center justify-center mb-3 border border-border mx-auto text-danger">
-          <AlertCircle className="size-6" />
-        </div>
-
-        <h1 className="text-lg font-semibold text-foreground mb-1">
-          Application Error
-        </h1>
-
-        <p className="text-xs text-text-muted mb-6">
-          An unexpected application error occurred while rendering the page.
-          {error.digest && (
-            <span className="block mt-1 font-mono text-[10px]">
-              Digest: {error.digest}
-            </span>
-          )}
+    <div className="wrap">
+      <div role="alert" className="py-10 md:py-14">
+        <h1 className="text-xl md:text-2xl">This page did not work</h1>
+        <p className="mt-3 max-w-[68ch] text-text-muted">
+          Something went wrong on our side. Nothing was changed, neither in your account nor on the network. Try again, or come back later.
         </p>
-
-        <div className="flex items-center justify-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={reset}
-            className="border-border text-foreground hover:bg-surface-2 text-xs"
-          >
-            <RefreshCw className="size-3.5 mr-1.5" />
+        {error.digest && (
+          <p className="mt-3 text-sm text-text-muted">
+            Tell us this number if you report it: <span className="font-mono">{error.digest}</span>
+          </p>
+        )}
+        <div className="mt-8 flex flex-wrap gap-3">
+          <button type="button" onClick={reset} className={buttonClass("main")}>
             Try again
-          </Button>
-
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="border-border text-foreground hover:bg-surface-2 text-xs"
-          >
-            <Link href="/">
-              <Home className="size-3.5 mr-1.5" />
-              Return home
-            </Link>
-          </Button>
+          </button>
+          <Link href="/" className={buttonClass()}>
+            Go to the home page
+          </Link>
         </div>
       </div>
     </div>

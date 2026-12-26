@@ -30,7 +30,7 @@ same rights as you. SolanaPilot shows every file first and asks once before it r
 | Changes you did not see | Every write, fix and test file is shown with a diff and waits for your answer. The first build asks once more | `src/agent/`, `src/chat/session.ts` | `run.test.ts`, `session.test.ts` |
 | A folder you do not trust | The extension does not start in Restricted Mode, and its settings cannot be set by a folder | `package.json` | `npm run test:host` |
 | Commands with hidden options | Only known commands with known arguments start, without a shell. They get a clean environment without your API keys. A tool inside the opened folder is never used | `src/exec/` | `src/exec/*.test.ts` |
-| Deploying an unsafe program | Serious findings, failed tests and a missing AI review stop the deploy. You can go on only after a separate question that lists them | `src/agent/deployFlow.ts` | `run.test.ts` |
+| Deploying an unsafe program | Serious findings, failed tests and a missing AI review stop the deploy. You can go on only after a separate question that lists them. A later deploy runs the tests in the folder again. The demo never counts as a review. Tests that you skipped or deleted only show as "Not run" | `src/agent/deployFlow.ts` | `run.test.ts` |
 | Orders hidden in project files | Files are checked for known tricks before they are sent as context, and left out with a message. This finds simple tricks only. The real protection is that no AI answer can act without the checks above | `src/security/injectionScreen.ts`, `src/workspace/context.ts` | `context.test.ts` |
 | Requests to internal servers | Provider requests need https, refuse private addresses and do not follow redirects. Only Ollama and a custom server you mark as local may use this computer | `src/security/urlGuard.ts` | `urlGuard.test.ts` |
 | Secrets in logs and reports | Known key formats are removed before anything is logged, shown or saved | `src/security/redact.ts` | `redact.test.ts` |
@@ -53,6 +53,9 @@ A registration counts as done only when the network confirmed it and the entry w
 | A removed sign-in method still works | A session ends when the method it was started with is unlinked. Sessions last at most 7 days | `auth.ts` | `auth-callbacks.test.ts`, `link-unlink.spec.ts` |
 | Another site changes your account | Changes need our own `Origin` header and a session cookie with `SameSite=Lax` | `lib/http` | `link-unlink.spec.ts` |
 | Too many requests | Limits for nonces, sign-in and account changes. Registry reads and `/api/ready` are shared and cached, failures too, so visitors cannot cause load on the RPC | `lib/http`, `lib/shared-load.ts` | `http.test.ts`, `solana.test.ts` |
+| Program pages used to load the RPC | Only programs in the registry are looked up. One answer is shared, at most 500 are kept, and all visitors together cause at most 120 lookups a minute | `lib/program-state.ts` | `program-state.test.ts` |
+| Names and descriptions in structured data and share images | Everything that could end the script is escaped. Images are drawn without any request to another server | `lib/site/json-ld.ts`, `lib/share-image/` | `site.test.ts`, `render.test.tsx` |
+| Share images used to block the server | Each is drawn once and kept, one at a time, at most 60 new ones a minute. After that, links show the picture of the site | `lib/share-image/store.ts` | `store.test.ts`, `program-page.spec.ts` |
 | Data of another network | The RPC must prove with its genesis hash that it is devnet | `lib/solana.ts` | `solana.test.ts` |
 | Internal details leak | `/api/ready` says only `ready` or `not_ready`. The reason is in the server log | `app/api/ready` | `db-ready.spec.ts` |
 | Misleading text from the chain | Control characters and characters that change the text direction are removed. React escapes the rest | `lib/solana.ts` | `solana.test.ts` |
@@ -66,7 +69,7 @@ A registration counts as done only when the network confirmed it and the entry w
 |---|---|---|
 | `default-src` | `'self'` | baseline |
 | `script-src` | `'self' 'nonce-<random>' 'strict-dynamic'` (+ `'unsafe-eval'` in `next dev` only) | only our own scripts |
-| `style-src` | `'self' 'unsafe-inline'` | React and Radix set `style` attributes, which nonces cannot cover |
+| `style-src` | `'self' 'unsafe-inline'` | React sets `style` attributes, which nonces cannot cover |
 | `img-src` | `'self' data: blob:` | logo and icons |
 | `font-src` | `'self'` | fonts are in `public/fonts` |
 | `connect-src` | `'self'` | the browser never calls the RPC, the server does |
@@ -87,6 +90,8 @@ The key that can upgrade the registry program is the most valuable secret of thi
 
 - **Registry:** on the deployed version anyone can register any program ID, and names, descriptions and deployment
   numbers come from the person who registered it. The branch `fix/registry-ownership` changes the first part.
+- **Tests are written by the AI too.** Results come from the test tool's own report, never from what a test prints, and must match its exit code. But a test can be
+  empty, or be written to deceive. Passed tests do not prove that a program is safe. Read them.
 - **Rate limits** count per server instance. With several instances the real limit is higher. A shared store can be added behind the `RateLimiter` interface.
 - **`TRUST_PROXY=1` without a proxy** lets a client choose the address it is counted under. Without it behind a proxy, all visitors share one limit. The server warns about the second case.
 - **DNS rebinding:** a provider's host name is resolved once for the check and again for the request. Only an attacker who controls the DNS of a host you configured can use this.

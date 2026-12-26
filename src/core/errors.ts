@@ -52,6 +52,13 @@ export class ConfigError extends SolanaPilotError {
   }
 }
 
+/** The network the user chose has no registry program. Normal on a local validator. */
+export class RegistryMissingError extends ConfigError {
+  constructor(network: string) {
+    super(`The public registry does not exist on this network (${network}).`);
+  }
+}
+
 export class AuthError extends SolanaPilotError {
   constructor(userMessage: string, cause?: unknown) {
     super({ category: "auth", userMessage, retryable: false, cause });

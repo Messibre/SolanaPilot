@@ -2,14 +2,18 @@
 /**
  * Mock Solana JSON-RPC server for end-to-end tests.
  *
- * - Serves `getHealth`, `getProgramAccounts`, `getVersion`, `getSlot`, `getLatestBlockhash`.
+ * - Serves `getHealth`, `getProgramAccounts`, `getMultipleAccounts`, `getVersion`, `getSlot`, `getLatestBlockhash`.
  * - Program accounts are encoded with Anchor's real coder from `lib/idl.json`
  *   (never hand-built byte arrays), so the app has to decode real on-chain layout.
- * - Modes (switch with `POST /__mode {"mode":"ok|down|corrupt|slow"}` or `GET /__mode?set=...`):
+ * - Modes (switch with `POST /__mode {"mode":"ok|down|corrupt|slow|no-programs"}` or `GET /__mode?set=...`):
  *     ok      — seeded accounts
  *     down    — every JSON-RPC request gets its socket destroyed (connection reset)
  *     corrupt — seeded accounts plus one account with a valid discriminator and garbage body
  *     slow    — seeded accounts after SLOW_MS (default 2500 ms)
+ *     no-programs — the registry answers, `getMultipleAccounts` fails
+ * - `getMultipleAccounts` has the program of every seeded entry: one that `creator` can change, or what the
+ *   entry's `chain` says: {"kind":"program","authority":"..."} | {"kind":"final"} | {"kind":"closed"} | {"kind":"missing"}.
+ *   The bytes follow the layout of the upgradeable loader, checked against a real solana-test-validator.
  * - `POST /__seed` with `{ "entries": [...] }` replaces the seed; `GET /__stats` reports
  *   how many JSON-RPC calls were served (used to prove who talks to the RPC).
  * - CORS headers are always sent so browser-side calls are possible (and observable).
@@ -44,7 +48,7 @@ const ACCOUNT_NAME = IDL.accounts?.[0]?.name;
 if (!ACCOUNT_NAME) throw new Error("IDL has no accounts");
 
 const coder = new BorshAccountsCoder(IDL);
-const MODES = new Set(["ok", "down", "corrupt", "slow"]);
+const MODES = new Set(["ok", "down", "corrupt", "slow", "no-programs"]);
 
 let mode = "ok";
 let seedEntries = JSON.parse(readFileSync(SEED_PATH, "utf8")).entries;
@@ -100,6 +104,30 @@ function matchesFilters(data, filters = []) {
   return true;
 }
 
+const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+const u32 = (n) => Buffer.from([n, 0, 0, 0]);
+
+/** Program { tag 2, address of ProgramData } and ProgramData { tag 3, slot, option of an address, code }. */
+function programAccounts(entry) {
+  const id = new PublicKey(entry.programId);
+  const dataAddress = PublicKey.findProgramAddressSync([id.toBuffer()], LOADER)[0];
+  const chain = entry.chain ?? { kind: "program", authority: entry.creator };
+  if (chain.kind === "missing") return [];
+  const program = { address: id.toBase58(), executable: true, data: Buffer.concat([u32(2), dataAddress.toBuffer()]) };
+  if (chain.kind === "closed") return [program];
+  const authority = chain.kind === "final" ? null : new PublicKey(chain.authority);
+  const head = Buffer.concat([u32(3), Buffer.alloc(8, 7), Buffer.from([authority ? 1 : 0]), authority?.toBuffer() ?? Buffer.alloc(32)]);
+  return [program, { address: dataAddress.toBase58(), executable: false, data: Buffer.concat([head, Buffer.alloc(1000, 0x7f)]) }];
+}
+
+function readAccount(address, dataSlice) {
+  const found = seedEntries.flatMap(programAccounts).find((a) => a.address === address);
+  if (!found) return null;
+  const { offset, length } = dataSlice ?? { offset: 0, length: found.data.length };
+  const data = found.data.subarray(offset, offset + length);
+  return { data: [data.toString("base64"), "base64"], executable: found.executable, lamports: 1_000_000, owner: LOADER.toBase58(), rentEpoch: 0, space: found.data.length };
+}
+
 function toRpcAccount({ pubkey, data }) {
   return {
     pubkey,
@@ -138,6 +166,11 @@ async function handleRpc(req) {
       const filtered = accounts.filter((a) => matchesFilters(a.data, config.filters));
       const value = filtered.map(toRpcAccount);
       return config.withContext ? ok({ context: { slot: 1000 }, value }) : ok(value);
+    }
+    case "getMultipleAccounts": {
+      const [addresses, config = {}] = params;
+      if (mode === "no-programs") return { jsonrpc: "2.0", id, error: { code: -32005, message: "Node is behind" } };
+      return ok({ context: { slot: 1000 }, value: addresses.map((address) => readAccount(address, config.dataSlice)) });
     }
     default:
       return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };

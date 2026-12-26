@@ -5,6 +5,7 @@
  * Boundary constraint: Zero vscode imports allowed.
  */
 
+import * as fs from "node:fs";
 import { ConfigError, ToolRefusedError } from "../core/errors";
 import type { ProcessRunner } from "../exec/types";
 import { redactString } from "../security/redact";
@@ -22,7 +23,7 @@ export const PUBLIC_GENESIS = {
   mainnet: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
 } as const;
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** Throws ToolRefusedError unless `genesis` is the hash the chosen cluster must have. */
 export function assertGenesis(cluster: Cluster, genesis: string): void {
@@ -59,6 +60,11 @@ export function parseRpcUrl(settings: Pick<DeploySettings, "cluster" | "rpcUrl">
   return url.href;
 }
 
+/** For files that browsers read. Your own devnet address can contain a key, so it stays out of them. */
+export function publicRpcUrl(settings: DeploySettings): string {
+  return settings.cluster === "localnet" ? parseRpcUrl(settings) : DEFAULT_RPC_URL.devnet;
+}
+
 async function findWalletPath(runner: ProcessRunner, cwd: string, signal?: AbortSignal): Promise<string> {
   const res = await runner("solana", ["config", "get"], { cwd, signal, timeoutMs: 15_000 });
   const match = /^Keypair Path:\s*(.+?)\s*$/m.exec(res.stdout);
@@ -66,6 +72,12 @@ async function findWalletPath(runner: ProcessRunner, cwd: string, signal?: Abort
     throw new ConfigError("No Solana wallet found. Create one with 'solana-keygen new', or set solanaPilot.deploy.walletPath.");
   }
   return match[1];
+}
+
+/** Looks for the wallet file without reading it. Hardware wallets are not files, so they count as found. */
+export async function hasWallet(settings: DeploySettings, runner: ProcessRunner, cwd: string): Promise<boolean> {
+  const walletPath = settings.walletPath.trim() || (await findWalletPath(runner, cwd));
+  return /^[a-z]+:\/\//i.test(walletPath) || fs.existsSync(walletPath);
 }
 
 export interface ResolveTargetInput {

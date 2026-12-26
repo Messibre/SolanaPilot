@@ -210,6 +210,15 @@ describe("ai/providers/openaiCompatible - OpenAiCompatibleClient", () => {
     ).rejects.toThrow(ParseFailureError);
   });
 
+  it("removes a key without a known format when the server repeats it", async () => {
+    const key = "my own server key 42";
+    const fetchFn = vi.fn().mockResolvedValue(createMockResponse(401, { error: { message: `Bad key: ${key}` } }));
+    const client = new OpenAiCompatibleClient({ preset: "openai", apiKey: key, fetchFn });
+    const failure = await client.generate({ messages: [{ role: "user", content: "test" }] }).catch((err: Error) => err.message);
+    expect(failure).toContain("[REDACTED]");
+    expect(failure).not.toContain(key);
+  });
+
   it("redacts API keys and never includes them in errors or URLs", async () => {
     const SECRET_KEY = "sk-secret-token-123456789";
     const mockFetch = vi.fn().mockResolvedValue(

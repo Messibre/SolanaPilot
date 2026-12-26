@@ -5,7 +5,7 @@ automatically: Vercel, GitHub OAuth, the Marketplace publisher and all keys belo
 
 ## 0. Devnet program and the deploy workflow
 
-**State on 2026-12-09.** Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
+**State on 2026-12-09, before the upgrade of that evening.** Run 48404756363 then put the SBPF v3 build on devnet at slot 531314355 (see [deployments.md](../deployments.md)). Devnet program `HsgU4dZEKDmWbSufhdA6zJrdz6RJDaSzrN5VQToCDpXa`:
 - Its upgrade authority is `9K7gwEsQvuRAu7J5Rd6jo2VmhTPhtc8MZAv3D9fZWjG9`, your local Solana CLI wallet.
 - It was last deployed at slot 519298165.
 - Its bytes are **identical** to the local build in `target/deploy/`; this was checked by sha256.
@@ -40,7 +40,8 @@ The deploy step also generated a new, unfunded keypair on every run.
 
 The check step was dry-run against devnet on 2026-12-09 with your public address. It correctly
 reported "unchanged", "changed and 100 bytes larger" (balance 4.2 SOL, needs about 0.71) and "wrong
-key". The GitHub run itself has **not** run yet.
+key". The first successful run was 48404756363, with the version of the workflow from that day. The version here has built and tested on GitHub, but its
+deploy job has not run yet.
 
 **What you need to do (once):**
 1. In GitHub, go to repo → Settings → Environments → `devnet` → Add environment secret, and
@@ -55,10 +56,10 @@ key". The GitHub run itself has **not** run yet.
    endpoint can rate-limit dumps.
 3. In the same place, add yourself as a required reviewer and allow only the branch `main`, so
    every devnet upgrade waits for your click.
-4. Run the workflow once from the Actions tab ("Run workflow" on `main`). Expect it to report
-   "On-chain program already equals this build" (assuming CI's build reproduces your local bytes).
-   If CI builds different bytes with the same source, the run will upgrade the program. That is
-   harmless, but the explorer's IDL must still match, and the build job checks that.
+   Also check that no branch named `deploy` may use this environment: the old workflow, which is still in the git history, upgraded devnet after a
+   push to such a branch.
+4. The program that is live since 2026-12-09 is the same as the build of this code (sha256 `d356dbe54d0295cc2c3de133276792497f0908e0f405c7b3740c0d6b097a83c7`), so a run of the workflow says "already equals this build" and changes nothing.
+   This ends when `programs/` changes, for example with the branch `fix/registry-ownership`. From then on **a run upgrades devnet**.
 
 **Devnet only accepts SBPF v3 programs now (found 2026-12-09).** The first real deploy run (48385305641)
 built the program and wrote the upgrade buffer, then devnet rejected the upgrade. Simulating the same
@@ -76,7 +77,7 @@ CI proves the binary is SBPF v3 and passes the registry tests (see BLOCKERS.md).
 The workflow now refuses a build the cluster would reject **before** writing any buffer. If an upgrade
 fails anyway, it closes the deployer's buffers so their SOL returns.
 
-The failed run left buffer `7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm` holding 0.60 SOL. You can
+It is not known if this buffer still exists. The failed run left buffer `7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm` holding 0.60 SOL. You can
 reclaim it with `solana program close 7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZpgm --url devnet`.
 
 ## 1. Vercel (web explorer)
@@ -93,7 +94,7 @@ reclaim it with `solana program close 7fQoBe7M8dMubqqV1EfgABaJ4GzWoQrBwUPbjz3mZp
 | Variable | Value | Notes |
 |---|---|---|
 | `DATABASE_URL` | Neon **production** DB, pooled string (host contains `-pooler`), `?sslmode=require` | A new Neon database, **not** the E2E test DB, which tests wipe. Secret. |
-| `AUTH_SECRET` | output of `npx auth secret` (or 32 random bytes, base64) | Secret. Changing it signs everyone out. |
+| `AUTH_SECRET` | output of `npx auth secret` (or 32 random bytes, base64) | Secret, at least 32 characters. The server does not start with a shorter one. Changing it signs everyone out. |
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | from a GitHub OAuth app (see below) | Secret. |
 | `AUTH_URL` | `https://<your-domain>` | **Required in production.** Wallet sign-in messages must name this host. On Preview URLs wallet sign-in fails unless this matches the preview domain. |
 | `TRUST_PROXY` | `1` | Vercel sets `x-forwarded-for`, so rate limits key on the client IP. |
@@ -119,7 +120,7 @@ cd web-explorer; $env:DATABASE_URL = "<neon direct production url>"; npm run db:
 **Check after deploying**
 - `https://<domain>/api/health` should return `ok`.
 - `https://<domain>/api/ready` should return 200 and `{"status":"ready"}`. If not, the server log says why.
-- The home page lists programs, or shows the empty state while the registry has none.
+- `/explorer` lists programs, or explains that the registry is empty. A program opens on its own page.
 - `/robots.txt`, `/sitemap.xml`, `/llms.txt` and the share card all work. Test the card with any
   Open Graph preview tool.
 - Sign in with GitHub, and with Phantom or Solflare on devnet.
@@ -147,15 +148,14 @@ Then work through this list in the new window:
 1. Run `SolanaPilot: Set API Key` (the key goes into VS Code's secret storage), then
    `SolanaPilot: Test Connection`.
 2. Open the chat with `Ctrl+Alt+S`. Ask a question and use Insert / Preview on a code block.
-3. Agent mode, with a real provider and a real `cargo` (Rust plus Anchor installed). This is the
-   one part of P-001 that has never been run for real. Check that the pipeline panel shows each
-   stage and that **Cancel run** stops it.
-4. Run `Generate Smart Contract`, then `Deploy to Devnet`. This needs the Solana CLI and a funded
-   devnet wallet. Afterwards the program should appear in the web explorer.
+3. Choose Build and describe a program, with a real AI provider. This has never been run with a real AI model.
+   Check that each step shows its result and that **Stop** ends the run.
+4. Say yes to the deploy and to the registry. This needs a wallet with devnet SOL and has never been run on
+   devnet. Afterwards the program should appear in the web explorer.
 
 ## 3. Publish to the VS Code Marketplace
 
-1. **Publisher.** `package.json` says `"publisher": "solanapilot-dev"`. Create that publisher at
+1. **Publisher.** `package.json` says `"publisher": "messibre"`. Create that publisher at
    <https://marketplace.visualstudio.com/manage> while signed in with a Microsoft account. If the ID
    is taken, change `publisher` in `package.json` to the one you get.
 2. **Token.** At <https://dev.azure.com> → User settings → Personal access tokens, create a token for
@@ -163,7 +163,7 @@ Then work through this list in the new window:
 3. **Log in and publish.** `vsce login` asks for the token in the terminal:
 
 ```powershell
-npx vsce login solanapilot-dev
+npx vsce login messibre
 ```
 
 ```powershell
@@ -177,8 +177,6 @@ To bump the version as part of publishing, run `npx vsce publish minor` instead.
      `assets/icon.png` and `out/extension.js`.
    - The icon is a 256 px PNG. Until 2026-12-09 it was an empty file, which the Marketplace rejects.
    - The README is the listing page, and its links must be absolute or resolvable from `repository`.
-   - Consider hiding the five `(Legacy)` `solanaCopilot.*` commands from the Command Palette before
-     the first public release.
 5. **Optional: Open VSX** (for VSCodium and Cursor). Run `npx ovsx publish` with a token from
    open-vsx.org.
 

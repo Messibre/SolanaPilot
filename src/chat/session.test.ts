@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { MissingKeyError } from "../ai/createClient";
 import { loadConfig } from "../core/config";
-import { FakeWorld, LIB, ScriptedClient } from "../test-support/fakeRun";
+import { ToolNotFoundError } from "../exec/resolveExecutable";
+import { answers, FakeWorld, LIB, ScriptedClient } from "../test-support/fakeRun";
 import { HistoryStore } from "./history";
 import { detectIntent, needsBuildMode } from "./intent";
 import type { ApprovalView, WebviewOutgoingMessage } from "./protocol";
@@ -25,7 +26,7 @@ function openSession(options: { world?: FakeWorld; client?: ScriptedClient; answ
     workspaceRoot: () => world.root,
     buildContext: () => ({ text: "<file>", blocked: [] }),
     services: () => world.services(),
-    cluster: () => "devnet",
+    network: () => ({ cluster: "devnet", rpcUrl: "https://api.devnet.solana.com" }),
     runCodeAccepted: () => accepted,
     acceptRunCode: async () => void (accepted = true),
     onSummary: vi.fn(),
@@ -94,6 +95,36 @@ describe("the panel's session", () => {
     expect(of("error")[0].actions[0]).toEqual({ action: "setKey", label: "Add a key" });
   });
 
+  it("tries again with the same request, and changes the program when it was already written", async () => {
+    const world = new FakeWorld({ builds: [new ToolNotFoundError("anchor"), {}] });
+    const { session, of } = openSession({ world });
+    await session.ask("Create a vault", "agent");
+    expect(of("error")[0].changed).toContain("written and stay in your folder. Nothing was deployed.");
+    await session.retry();
+    expect(of("userMessage").at(-1)?.text).toBe("Create a vault");
+    expect(of("runEnded").at(-1)?.outcome).toBe("done");
+    expect(of("result").at(-1)?.address).toBeTruthy();
+  });
+
+  it("asks the AI to repair a build that failed, with the error", async () => {
+    const broken = { exitCode: 1, stderr: `error[E1]: broken\n  --> ${LIB}:2:1\n` };
+    const patch = { file: LIB, search: "\n//", replace: "\n// x" };
+    const client = new ScriptedClient({ ...answers, fix: { patches: [patch], needsHumanReview: false } });
+    const { session, of } = openSession({ world: new FakeWorld({ builds: [broken] }), client });
+    await session.ask("Create a vault", "agent");
+    expect(of("error")[0].actions[0]).toEqual({ action: "fixBuild", label: "Ask the AI to fix it" });
+    await session.fixBuild();
+    expect(of("userMessage").at(-1)?.text).toMatch(/^Fix my_vault\..*First error: broken/);
+  });
+
+  it("says which steps can come, and none for a question", async () => {
+    const { session, of } = openSession({ client: new ScriptedClient({ ...answers, chat: "hello" }) });
+    await session.ask("What is a PDA?", "ask");
+    await session.ask("Create a vault", "agent");
+    await session.start("Register my program", "register");
+    expect(of("runStarted").map((message) => message.steps.length)).toEqual([0, 7, 1]);
+  });
+
   it("still answers long after the window was opened", async () => {
     vi.useFakeTimers();
     try {
@@ -121,6 +152,7 @@ describe("what a message means", () => {
     ["a tip jar for my stream", false, "create"],
     ["Add a reset instruction", true, "change"],
     ["Add a reset instruction", false, "create"],
+    ["Change my_vault: write the token program's address to the log", true, "change"],
     ["Deploy my program", true, "deploy"],
     ["Create a web app for my program", true, "frontend"],
     ["How do I deploy a program?", true, "talk"],

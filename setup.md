@@ -26,7 +26,7 @@ Check each with the command shown. All must print a version.
 
 | Tool | Check command | Notes |
 |---|---|---|
-| Node.js (LTS, 20 or newer) | `node --version` | https://nodejs.org |
+| Node.js (22 or newer) | `node --version` | https://nodejs.org |
 | npm | `npm --version` | comes with Node |
 | Git | `git --version` | |
 | Rust (stable) | `rustc --version` | https://rustup.rs |
@@ -97,7 +97,8 @@ The AI agent keeps this table up to date if it adds or removes a variable.
 | `TRUST_PROXY` | no | no (`0`) | `1` behind Vercel or another proxy that sets `x-forwarded-for` | with `0` every client shares one rate-limit bucket, and the server warns when it sees proxied requests. On Vercel it is on by itself. Do not set `1` without a proxy: visitors could then choose the address they are counted under. Limits are in-memory **per server instance** (swap point: `RateLimiter` in `lib/http`) |
 | `SOLANA_RPC_URL` | maybe (if your RPC URL has a key) | no | default is `https://api.devnet.solana.com` | a Helius/QuickNode URL if you want faster reads |
 | `REGISTRY_CACHE_TTL_MS` | no | no | registry cache in ms (default `30000`) | lower it if you want fresher data; the browser never calls the RPC, only the server does |
-| `NEXT_PUBLIC_SITE_URL` | **public** | yes in production | `https://your-domain.com` | used for og:url / metadataBase; leave empty locally (no absolute URL is claimed) |
+| `NEXT_PUBLIC_SITE_URL` | **public** | yes in production | `https://your-domain.com` | without it the sitemap is empty and shared links have no address and no preview; built into the site, so build again after a change; leave empty locally |
+| `GOOGLE_SITE_VERIFICATION` | no | no | the `content` value from Google's HTML tag | adds the Google Search Console tag; a wrong value is left out with a warning |
 | `NEXT_PUBLIC_ENABLE_ANALYTICS` | **public** | no | `1` to load Vercel Analytics outside Vercel | on Vercel it loads automatically (`VERCEL=1`) |
 | `DATABASE_URL_TEST` | yes | E2E only | a **separate, empty** Postgres the tests may wipe | Section 8B; never the same as `DATABASE_URL` |
 
@@ -179,9 +180,9 @@ You asked for no pushing. Good — the agent won't. When you're happy, you push 
 1. Install from https://ollama.com
 2. Download a model: `ollama pull <model-name>` — pick a coding model from https://ollama.com/library (the best names change often, so check the page).
 3. Make sure it's running (`ollama serve` or the desktop app), default address `http://127.0.0.1:11434`.
-4. In the extension: `SolanaPilot: Select Provider and Model` → Ollama.
+4. In the extension: `SolanaPilot: Choose AI Provider and Model` → Ollama.
 
-Honest note: small local models often fail to produce strict JSON. The extension retries once with the error, then stops with a clear message. For serious generation use a larger model or a cloud provider.
+Honest note: small local models often fail to produce strict JSON. The extension asks again with the error, then stops with a clear message. For serious generation use a larger model or a cloud provider.
 
 ---
 
@@ -200,7 +201,7 @@ git log --oneline -n 20       # each task = a "feat/fix/..." commit + a "chore(l
 **Things you may need to do for it:**
 - `BLOCKERS.md` says it needs a key/env var → add it (Section 4), then tell the agent "blocker resolved, continue per checkup.md".
 - Devnet airdrop blocked → get devnet SOL from https://faucet.solana.com using the **public** address it wrote.
-- Anchor older than 0.31 → upgrade (Section 2).
+- Anchor older than 1.2.2 → upgrade (Section 2).
 
 **If it stops** (usage limit, crash, closed window): open a new agent chat in the same folder and send:
 
@@ -220,7 +221,8 @@ Run these yourself (the agent can't judge look-and-feel):
 
 ```bash
 npm ci && npm run verify                      # root: unit tests, secrets, ADRs, IDL sync
-npm run e2e:webview                           # chat webview in Chromium (dark + light)
+npm run e2e:flow                              # the whole product on a local network (see docs/TESTING.md)
+npm run e2e:webview                           # the panel in Chromium
 npm run test:host                             # real VS Code smoke test (downloads VS Code once; see docs/TESTING.md)
 cd web-explorer && npm ci                     # also runs `prisma generate`
 npm run db:deploy                             # once per database (DATABASE_URL)
@@ -249,7 +251,7 @@ Then check by hand:
    ```bash
    cd web-explorer && npx playwright install chromium
    ```
-3. **Internet during the first build** if fonts are still loaded from Google (the agent replaces this in T-090).
+3. **No internet is needed for the build.** The fonts are in the repo.
 4. **Database tables.** After pulling the agent's work, run `npm run db:deploy` once per database (your real one and the test one). Without it the app starts but has no tables.
 5. **A real display is NOT needed**; browsers run headless. For T-094 (real VS Code smoke test) the first run downloads VS Code; on a headless Linux box you need `xvfb`.
 6. GitHub OAuth callback for local testing stays `http://localhost:3000/api/auth/callback/github`.
@@ -328,7 +330,7 @@ Docs (check for changes): https://github.com/eclipse/openvsx/wiki/Publishing-Ext
 - [ ] Wallet backed up offline; no keypair file inside the repo folder
 - [ ] `web-explorer/.env.local` exists and is git-ignored (`git status` doesn't list it)
 - [ ] No paid API key without a spending limit
-- [ ] Anchor ≥ 0.31 (`anchor --version`)
+- [ ] Anchor 1.2.2 (`anchor --version`)
 - [ ] You know where to look when it stalls: `BLOCKERS.md`
 
 ---
@@ -337,7 +339,7 @@ Docs (check for changes): https://github.com/eclipse/openvsx/wiki/Publishing-Ext
 
 | Problem | Try |
 |---|---|
-| Agent says "Anchor older than 0.31" | Section 2, then tell it to continue |
+| "Anchor is too old" | Section 2, then tell it to continue |
 | `airdrop` fails | devnet faucet is rate-limited; wait, or https://faucet.solana.com |
 | Sign-in with GitHub shows "redirect_uri mismatch" | callback URL in GitHub app must exactly match, including `http/https` and port |
 | Wallet sign-in fails | wallet must be set to the same network the app expects; domain in the sign-in message must match the site you're on |

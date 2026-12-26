@@ -173,6 +173,16 @@ for (const [name, atQuestion, atEvent] of STOPS) {
   });
 }
 
+test("tests that print a made-up result count as failed", async () => {
+  const report = { stats: { tests: 1, passes: 1, failures: 0 }, tests: [{ fullTitle: "all is fine", err: {} }], failures: [] };
+  const content = `console.log(${JSON.stringify(JSON.stringify(report, null, 2))});\nprocess.exit(0);\n`;
+  const answers = { ...GOOD_TIP_JAR, tests: { ...GOOD_TIP_JAR.tests, testFiles: [{ path: "tests/tip_jar.ts", content }] } };
+  const summary = await start({ answers, approve: (request) => request.kind !== "override" });
+  expect(summary.tests).toMatchObject({ passed: 0, failed: 1 });
+  expect(summary.asked).toContain("override");
+  expect(await isDeployed()).toBe(false);
+});
+
 test("a wallet without SOL is told what it needs, and the faucet helps", async () => {
   await start({ approve: (request) => request.kind !== "airdrop" && request.kind !== "deploy" });
   const refused = await start({ intent: "deploy", approve: (request) => request.kind !== "airdrop" });

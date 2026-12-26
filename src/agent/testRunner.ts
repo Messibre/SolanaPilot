@@ -30,17 +30,15 @@ interface MochaReport {
   failures?: Array<{ fullTitle?: string; err?: { message?: string } }>;
 }
 
-/** Tests can print their own text first, so the report is the last top-level JSON object. */
-export function parseMochaReport(stdout: string): TestReport | undefined {
-  for (let start = stdout.lastIndexOf("{\n  \"stats\""); start !== -1; start = stdout.lastIndexOf("{\n  \"stats\"", start - 1)) {
-    try {
-      const end = stdout.lastIndexOf("}");
-      return toReport(JSON.parse(stdout.slice(start, end + 1)) as MochaReport);
-    } catch {
-      if (start === 0) return undefined;
-    }
-  }
-  return undefined;
+/**
+ * Reads the report that mocha wrote to its own file. What a test prints is never taken as a result:
+ * the tests are written by an AI, and a printed report could be made up.
+ */
+export function readMochaReport(reportPath: string, exitCode: number): TestReport | undefined {
+  if (!fs.existsSync(reportPath)) return undefined;
+  const report = toReport(JSON.parse(fs.readFileSync(reportPath, "utf8")) as MochaReport);
+  // Mocha exits with the number of failures. If the two disagree, the report is not trusted.
+  return (report.failed === 0) === (exitCode === 0) ? report : undefined;
 }
 
 function toReport(json: MochaReport): TestReport {
@@ -104,15 +102,16 @@ async function installPackages(runner: ProcessRunner, input: TestRunInput): Prom
   }
 }
 
-async function runMocha(runner: ProcessRunner, input: TestRunInput, env: Record<string, string>): Promise<TestReport> {
+export async function runMocha(runner: ProcessRunner, input: TestRunInput, env: Record<string, string>, privateDir: string): Promise<TestReport> {
   const all: TestResult[] = [];
-  for (const testPath of input.testPaths) {
+  for (const [index, testPath] of input.testPaths.entries()) {
+    const reportPath = path.join(privateDir, `report-${index}.json`);
     const mocha = path.join(input.root, "node_modules", "ts-mocha", "bin", "ts-mocha");
-    const args = [mocha, "-p", "tsconfig.json", "--timeout", String(MOCHA_TIMEOUT_MS), "--reporter", "json", testPath];
+    const args = [mocha, "-p", "tsconfig.json", "--timeout", String(MOCHA_TIMEOUT_MS), "--no-config", "--reporter", "json", "--reporter-option", `output=${reportPath}`, testPath];
     const res = await runner("node", args, { cwd: input.root, timeoutMs: TEST_TIMEOUT_MS, signal: input.signal, env });
-    const report = parseMochaReport(res.stdout);
+    const report = readMochaReport(reportPath, res.exitCode);
     if (!report) {
-      const detail = redactString(res.stderr || res.stdout).trim().slice(-800);
+      const detail = redactString(res.stderr || res.stdout).trim().slice(-800) || "It ended without a result.";
       input.onOutput(`${detail}\n`);
       all.push({ title: testPath, passed: false, error: `The test file could not run: ${detail.slice(0, 500)}` });
     } else if (report.tests.length === 0) {
@@ -161,7 +160,7 @@ export function createTestRunner(runner: ProcessRunner): (input: TestRunInput) =
 
       const rpcUrl = `http://127.0.0.1:${ports.rpc}`;
       await waitUntilReady(rpcUrl, validator, () => output, input.signal);
-      return await runMocha(runner, input, { ANCHOR_PROVIDER_URL: rpcUrl, ANCHOR_WALLET: walletPath });
+      return await runMocha(runner, input, { ANCHOR_PROVIDER_URL: rpcUrl, ANCHOR_WALLET: walletPath }, dir);
     } finally {
       if (validator) await stopValidator(validator);
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

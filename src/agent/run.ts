@@ -10,10 +10,10 @@ import { redactString } from "../security/redact";
 import { BudgetedClient } from "./budgetedClient";
 import { BudgetTracker } from "./budget";
 import { buildUntilItWorks } from "./buildFlow";
-import { reviewProgram, testProgram } from "./checkFlow";
+import { reviewProgram, runExistingTests, testProgram } from "./checkFlow";
 import { deployAndRegister, registerDeployed } from "./deployFlow";
 import type { RunEvent, RunHost, RunStep } from "./host";
-import { createContext, DeclinedError, plural, type RunContext, type RunInput, type RunOutcome, type RunSummary } from "./runContext";
+import { createContext, DeclinedError, firstSentence, plural, type RunContext, type RunInput, type RunOutcome, type RunSummary } from "./runContext";
 import { openExistingProgram, planAndWrite } from "./writeFlow";
 
 /** Never throws: every ending is described in the summary. */
@@ -41,7 +41,7 @@ export async function runProgram(input: RunInput): Promise<RunSummary> {
       problem = failure;
       error = { category: failure.category, message: text };
     }
-    open.close(cancelled ? "cancelled" : "failed", text);
+    open.close(cancelled ? "cancelled" : "failed", firstSentence(text));
     if (!context.machine.isTerminal()) context.machine.transitionTo(cancelled ? "CANCELLED" : "FAILED");
   }
 
@@ -58,7 +58,9 @@ export async function runProgram(input: RunInput): Promise<RunSummary> {
     tests: state.tests,
     review: state.review,
     deployed: state.deployed,
+    deployStarted: state.deployStarted,
     registered: state.registered,
+    registryMissing: state.registryMissing,
     usage: tracker.getUsage(),
     durationMs: now() - startedAt,
   };
@@ -86,15 +88,13 @@ async function runSteps(context: RunContext): Promise<void> {
     context.goTo("DONE");
     return;
   }
-  if (context.intent === "deploy") await openExistingProgram(context);
+  if (context.intent === "deploy" || context.intent === "resume") await openExistingProgram(context);
   else await planAndWrite(context);
 
   await buildUntilItWorks(context);
 
-  if (context.intent !== "deploy") {
-    context.goTo("TEST");
-    await testProgram(context);
-  }
+  context.goTo("TEST");
+  await (context.intent === "deploy" ? runExistingTests(context) : testProgram(context));
   context.goTo("REVIEW");
   await reviewProgram(context);
   context.goTo("AWAIT_DEPLOY_CONFIRM");
@@ -116,6 +116,7 @@ function cancelledText(context: RunContext, failure: Error): string {
   const { state } = context;
   const reason = failure instanceof DeclinedError ? failure.userMessage : "You stopped the run.";
   if (state.deployed) return `${reason} The program is deployed at ${state.deployed.programId}.`;
+  if (state.deployStarted) return `${reason} The deploy had already started, so a part of it may be on the network.`;
   if (failure instanceof DeclinedError) return reason;
   return state.filesWritten.length > 0
     ? `${reason} ${plural(state.filesWritten.length, "file was", "files were")} already written and ${state.filesWritten.length === 1 ? "stays" : "stay"} in your folder.`

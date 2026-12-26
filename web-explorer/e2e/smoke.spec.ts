@@ -1,8 +1,8 @@
 import { test, expect } from "./fixtures";
 
 test.describe("harness smoke", () => {
-  test("home page loads and lists seeded programs", async ({ page, seededRegistry }) => {
-    await page.goto("/");
+  test("explorer loads and lists seeded programs", async ({ page, seededRegistry }) => {
+    await page.goto("/explorer");
     await expect(page.getByRole("heading", { name: /registry explorer/i })).toBeVisible();
 
     // Every seeded (IDL-encoded) entry is shown.

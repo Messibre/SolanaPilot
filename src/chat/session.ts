@@ -5,13 +5,13 @@
 
 import { randomUUID } from "node:crypto";
 import { createFrontend } from "../agent/frontendRun";
-import type { ApprovalRequest, RunEvent, RunHost, RunServices } from "../agent/host";
+import type { ApprovalRequest, RunEvent, RunHost, RunServices, RunStep } from "../agent/host";
 import { runProgram } from "../agent/run";
 import { DeclinedError, type RunIntent, type RunOutcome, type RunSummary } from "../agent/runContext";
 import type { LlmClient } from "../ai/types";
 import type { BudgetsConfig } from "../core/config";
 import { ConfigError, RunCancelledError } from "../core/errors";
-import type { Cluster } from "../deploy/types";
+import type { AppNetwork } from "../project/frontendTemplates";
 import { listPrograms, type FileChange } from "../project/project";
 import type { WorkspaceContext } from "../workspace/context";
 import { describeApproval, filesOf } from "./approvalView";
@@ -19,7 +19,7 @@ import { buildChatRequest } from "./conversation";
 import type { HistoryStore } from "./history";
 import { detectIntent, needsBuildMode } from "./intent";
 import type { ChatMode, WebviewOutgoingMessage } from "./protocol";
-import { errorMessage, resultActions, resultItems } from "./results";
+import { errorMessage, fixRequest, resultMessage } from "./results";
 
 export interface SessionDeps {
   send(message: WebviewOutgoingMessage): void;
@@ -32,7 +32,8 @@ export interface SessionDeps {
   workspaceRoot(): string | undefined;
   buildContext(): WorkspaceContext;
   services(): RunServices;
-  cluster(): Cluster;
+  /** The network a web app talks to. */
+  network(): AppNetwork;
   /** The one-time answer to "Run AI-written code on this computer?". */
   runCodeAccepted(): boolean;
   acceptRunCode(): Promise<void>;
@@ -45,9 +46,23 @@ interface PendingApproval {
   resolve: (approved: boolean) => void;
 }
 
+/** The steps each kind of run can reach, so the page can say what comes next. */
+const STEPS: Record<RunIntent | "frontend" | "talk", readonly RunStep[]> = {
+  create: ["plan", "files", "build", "tests", "review", "deploy", "register"],
+  change: ["plan", "files", "build", "tests", "review", "deploy", "register"],
+  resume: ["build", "tests", "review", "deploy", "register"],
+  deploy: ["build", "tests", "review", "deploy", "register"],
+  register: ["register"],
+  frontend: ["files"],
+  talk: [],
+};
+
 export class ChatSession {
   private readonly pending = new Map<string, PendingApproval>();
   private abort: AbortController | undefined;
+  /** The last request, for "Try again". */
+  private repeat: (() => Promise<void>) | undefined;
+  private lastSummary: RunSummary | undefined;
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -61,7 +76,11 @@ export class ChatSession {
     if (!message || !this.canStart()) return;
     if (mode === "ask") {
       if (needsBuildMode(message)) {
-        this.deps.send({ type: "notice", text: "Ask only answers questions. Switch to Build, then send it again, to write files, build or deploy." });
+        this.deps.send({
+          type: "notice",
+          text: "Ask only answers questions. Switch to Build to write files, build or deploy.",
+          actions: [{ action: "switchToBuild", label: "Switch to Build" }],
+        });
         this.deps.send({ type: "runEnded", outcome: "done" });
         return;
       }
@@ -80,6 +99,17 @@ export class ChatSession {
     this.deps.send({ type: "userMessage", text, mode: "agent" });
     if (intent === "frontend") return this.frontend(text);
     return this.build(text, intent);
+  }
+
+  /** Sends the last request again, as a new message. */
+  public async retry(): Promise<void> {
+    if (!this.repeat || !this.canStart()) return;
+    return this.repeat();
+  }
+
+  /** Asks the AI to repair the program whose build failed. */
+  public async fixBuild(): Promise<void> {
+    if (this.lastSummary) return this.start(fixRequest(this.lastSummary), "change");
   }
 
   public cancel(): void {
@@ -101,10 +131,10 @@ export class ChatSession {
     return false;
   }
 
-  private async run(mode: ChatMode, work: (signal: AbortSignal) => Promise<RunOutcome>): Promise<void> {
+  private async run(mode: ChatMode, kind: keyof typeof STEPS, work: (signal: AbortSignal) => Promise<RunOutcome>): Promise<void> {
     const abort = new AbortController();
     this.abort = abort;
-    this.deps.send({ type: "runStarted", mode });
+    this.deps.send({ type: "runStarted", mode, steps: STEPS[kind] });
     let outcome: RunOutcome = "failed";
     try {
       outcome = await work(abort.signal);
@@ -127,8 +157,12 @@ export class ChatSession {
   }
 
   private talk(message: string, mode: ChatMode): Promise<void> {
+    this.repeat = () => {
+      this.deps.send({ type: "userMessage", text: message, mode });
+      return this.talk(message, mode);
+    };
     this.deps.history.push({ role: "user", content: message, mode });
-    return this.run(mode, async (signal) => {
+    return this.run(mode, "talk", async (signal) => {
       const client = await this.deps.getClient();
       const context = this.deps.buildContext();
       if (context.blocked.length > 0) {
@@ -146,44 +180,50 @@ export class ChatSession {
   }
 
   private build(message: string, intent: RunIntent): Promise<void> {
+    this.repeat = () => this.start(message, intent);
     this.deps.history.push({ role: "user", content: message, mode: "agent" });
-    return this.run("agent", async (signal) => {
+    return this.run("agent", intent, async (signal) => {
       const root = this.requireFolder();
       const client = await (intent === "deploy" || intent === "register" ? this.deps.getOptionalClient() : this.deps.getClient());
       const summary = await runProgram({
         root,
         prompt: message,
         intent,
+        programName: this.lastSummary?.programName,
         client,
         services: this.deps.services(),
         host: this.createHost(),
         budgets: this.deps.budgets(),
         signal,
       });
+      this.lastSummary = summary;
+      // The files are written, so a second try goes on with them instead of asking the AI for new ones.
+      if ((intent === "create" || intent === "change") && summary.filesWritten.length > 0) this.repeat = () => this.start(message, "resume");
       this.deps.onSummary(summary);
       this.deps.history.push({ role: "assistant", content: summary.text, mode: "agent" });
-      if (summary.failure) this.deps.send(errorMessage(summary.failure));
-      this.deps.send({ type: "result", text: summary.failure ? "" : summary.text, items: resultItems(summary), actions: resultActions(summary) });
+      this.deps.send(summary.failure ? errorMessage(summary.failure, summary) : resultMessage(summary));
       return summary.outcome;
     });
   }
 
   private frontend(message: string): Promise<void> {
+    this.repeat = () => this.start(message, "frontend");
     this.deps.history.push({ role: "user", content: message, mode: "agent" });
-    return this.run("agent", async (signal) => {
+    return this.run("agent", "frontend", async (signal) => {
       const root = this.requireFolder();
       await createFrontend({
         root,
         prompt: message,
+        programName: this.lastSummary?.programName,
         client: await this.deps.getClient(),
-        cluster: this.deps.cluster(),
+        network: this.deps.network(),
         host: this.createHost(),
         budgets: this.deps.budgets(),
         signal,
       });
-      const text = "The web app is in the folder app. Starting it downloads its npm packages first.";
+      const text = "The web app is in the folder app. Starting it opens a terminal and first downloads its npm packages.";
       this.deps.history.push({ role: "assistant", content: text, mode: "agent" });
-      this.deps.send({ type: "notice", text, actions: [{ action: "startApp", label: "Start the web app" }] });
+      this.deps.send({ type: "result", outcome: "done", text, items: [], more: [], actions: [{ action: "startApp", label: "Start the web app" }] });
       return "done";
     });
   }

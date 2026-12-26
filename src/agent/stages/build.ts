@@ -28,6 +28,8 @@ export interface BuildStageInput {
 
 export interface BuildStageResult {
   success: boolean;
+  /** cargo could not reach the network. Nothing in the code is wrong. */
+  isDownloadProblem?: boolean;
   exitCode: number;
   errors: ParsedCompilerError[];
   signature?: string;
@@ -132,6 +134,8 @@ export function computeErrorSignature(errors: ParsedCompilerError[], fallbackTex
   return `${code}${cleaned}`;
 }
 
+const DOWNLOAD_PROBLEM = /could not (connect|resolve)|failed to (download|fetch|get `)|spurious network error|network failure|download of .+ failed|timeout was reached/i;
+
 /** Runs `anchor build` for one program: the real build that produces the file that gets deployed. */
 export async function buildStage(input: BuildStageInput): Promise<BuildStageResult> {
   const res = await input.runner("anchor", ["build", "-p", input.programName], {
@@ -157,6 +161,7 @@ export async function buildStage(input: BuildStageInput): Promise<BuildStageResu
 
   return {
     success: false,
+    isDownloadProblem: !errors.some((error) => error.file) && DOWNLOAD_PROBLEM.test(combinedOutput),
     exitCode: res.exitCode,
     errors,
     signature,
